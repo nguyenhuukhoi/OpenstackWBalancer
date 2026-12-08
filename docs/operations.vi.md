@@ -256,4 +256,11 @@ Các trường hợp khác:
 - Trước một cửa sổ upgrade đã duyệt, ghi lại và tạm dừng apt timer/unattended-upgrades theo runbook của host, kiểm tra không còn process apt/dpkg nào khác, và khôi phục lịch cũ sau khi xong.
 - Không bao giờ sửa `package_plan` trong checkpoint để vượt guard.
 
+## 13. Tra cứu nguyên nhân lỗi (OpenSearch, tùy chọn)
+
+- Khi set `OPENSEARCH_URL` (xem `wbalancer.conf.example`), một migration FAILED, timeout hay stuck sẽ được nối thêm **một lượt tra cứu chỉ-đọc** vào index central logging (schema Fluentd của Kolla), và tối đa 5 dòng ERROR/CRITICAL quanh thời điểm lỗi được log ra và gắn vào `detail` của event/email dưới dạng `probable cause (opensearch): …`. URL rỗng (mặc định) = tắt hẳn, không có gì thay đổi.
+- Cửa sổ tìm: 60 s trước lúc submit đến 120 s sau khi quan sát thấy lỗi. Ba nấc, từ cụ thể đến rộng: dòng chứa UUID của VM, rồi lỗi `nova-*` trên 2 host của bước đó, rồi lỗi `nova-*` ở bất cứ đâu (lỗi API/conductor nằm trên controller và không phải lúc nào cũng nêu tên instance).
+- **Chỉ để hiển thị và fail-open:** kết quả không bao giờ tham gia quyết định cân bằng hay recovery; OpenSearch chết, chậm (`OPENSEARCH_TIMEOUT`, mặc định 5 s) hay cấu hình sai chỉ sinh một warning — kết cục của lần chạy y hệt.
+- Tài khoản chỉ cần quyền đọc index log (`OPENSEARCH_INDEX_PATTERN`, mặc định `openstack-kolla-*`). Có password trong file config thì giữ mode 600. Chứng chỉ self-signed của lab: `OPENSEARCH_VERIFY_TLS=false`.
+
 Kết quả kiểm định từng bản: [CHANGELOG](../CHANGELOG.md).

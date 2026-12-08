@@ -152,6 +152,7 @@ Commonly used optional keys:
 | `SOFT_AA_HEAL_MAD_TOLERANCE` | `0.05` | Heal gate in MAD points (absolute, ≥ 0), checked for CPU and RAM separately: a MAD at or below `TARGET_AVG_MAD` must stay at or below it; a MAD already above it may grow by at most this value. Examples: balanced aggregate → a heal ending at CPU MAD 1.67 / RAM MAD 1.56 is allowed (both ≤ 3); CPU 0.5 / RAM 3.6 is refused (RAM > 3); RAM MAD 2.98 before → at most 3.00; RAM MAD 3.50 before → a heal ending at 3.51 is allowed, one ending at 3.60 is not |
 | `SOFT_AA_TIEBREAK_MARGIN` | `0.15` | Relative band (0–1): among balancing moves within 15% of the best improvement, the one that heals a soft-anti-affinity group wins. Example: best 2.00, a healing move 1.80 (10% below) is chosen |
 | `ALERT_EMAIL_TO`, `ALERT_EMAIL_FROM`, `SMTP_SERVER`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | off | Send alert emails. If a password is set, `chmod 600` this file |
+| `OPENSEARCH_URL`, `OPENSEARCH_USER`, `OPENSEARCH_PASSWORD`, `OPENSEARCH_INDEX_PATTERN`, `OPENSEARCH_TIMEOUT`, `OPENSEARCH_VERIFY_TLS` | off | After a failed migration, show the ERROR log lines around it from central logging ([operations guide §13](operations.md#13-failure-cause-lookup-opensearch-optional)). Display-only, fail-open |
 | `PROMETHEUS_CPU_USED`, `PROMETHEUS_MEM_USED`, … | built from the job names | Replace the host queries if your labels differ |
 
 Thresholds are checked at start-up (between 0 and 100, RAM critical above RAM hotspot); with `--verbose` the values in use are logged at the start of every run. To keep the old `wloadbalancer.py` behaviour, set `RAM_HOTSPOT_THRESHOLD=75`, `RAM_CRITICAL_THRESHOLD=85`, `CPU_HOTSPOT_THRESHOLD=85`, `MIN_IMPROVEMENT_THRESHOLD=0.05`.
@@ -301,6 +302,8 @@ Options you will often adjust:
 | `--required-containers` | `nova_compute nova_libvirt nova_ssh ovn_controller openvswitch_db openvswitch_vswitchd neutron_ovn_metadata_agent` | You use ML2/OVS instead of OVN |
 | `--container-engine` | `docker` | You use `podman` |
 | `--notify` | `all` | `fail` mails only on STOPPED, `summary` also on FINISHED, `off` disables mail |
+
+`--notify` by example, for a clean 3-host run: `all` sends 5 mails (STARTED + one DONE per host + FINISHED), `summary` sends 1 (FINISHED), `fail` sends 0 — but if host 2 fails, every level except `off` sends the STOPPED mail. Pick `fail` when you watch the terminal, `summary` for long unattended runs, keep `all` for cron runs you read back from the mailbox. Dry-runs never mail, and without `ALERT_EMAIL_TO`/`SMTP_SERVER` in the config every level is silent.
 
 Set the timeouts **from the very first run**, because they are part of the run's identity; if you change them mid-way the tool refuses to resume.
 

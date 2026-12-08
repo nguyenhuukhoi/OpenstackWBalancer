@@ -12,6 +12,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import compute_maintenance.adapters.cooldown as _execution_cooldown
+import compute_maintenance.adapters.log_search as _log_search
 import compute_maintenance.adapters.notifications as _notify
 import compute_maintenance.adapters.openstack as _sources_openstack
 import compute_maintenance.application.snapshots as _snapshot
@@ -897,6 +898,12 @@ def execute_migration_step(
         failure_detail = str(e)
         if submit_error is not None:
             failure_detail = f"submit_error={submit_error}; monitor_error={e}"
+        log_context = _log_search.migration_failure_context(
+            cfg, vm_id, (step.src_host, step.dst_host),
+            migration_started_datetime, migration_ended_datetime,
+        )
+        if log_context:
+            failure_detail += " | probable cause (opensearch): " + " || ".join(log_context)
         if send_error or send_all:
             _notify.send_migration_alert_email(
                 cfg,
@@ -1007,6 +1014,12 @@ def execute_migration_step(
 
     failure_detail = format_migration_monitor_detail(migration_result, submit_error=submit_error,
         monitor_called=not (submit_error is not None and is_definitive_submission_rejection(submit_error)))
+    log_context = _log_search.migration_failure_context(
+        cfg, vm_id, (step.src_host, step.dst_host),
+        migration_started_datetime, migration_ended_datetime,
+    )
+    if log_context:
+        failure_detail += " | probable cause (opensearch): " + " || ".join(log_context)
     # Record the failure BEFORE touching the journal: if the outcome cannot be
     # proven, reconcile raises, and the operator must still get the event,
     # the alert and the cooldown entry (previously all three were lost).

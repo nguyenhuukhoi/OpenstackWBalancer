@@ -152,6 +152,7 @@ Các khóa tùy chọn hay dùng:
 | `SOFT_AA_HEAL_MAD_TOLERANCE` | `0.05` | Cổng heal tính bằng điểm MAD (tuyệt đối, ≥ 0), xét riêng CPU và RAM: MAD đang không vượt `TARGET_AVG_MAD` thì sau heal vẫn phải không vượt; MAD đã vượt thì chỉ được tăng tối đa giá trị này. Ví dụ: aggregate cân bằng → heal kết thúc ở MAD CPU 1,67 / MAD RAM 1,56 thì được (cả hai ≤ 3); CPU 0,5 / RAM 3,6 thì bị từ chối (RAM > 3); MAD RAM trước 2,98 → tối đa 3,00; MAD RAM trước 3,50 → heal kết thúc ở 3,51 thì được, ở 3,60 thì không |
 | `SOFT_AA_TIEBREAK_MARGIN` | `0.15` | Khoảng tương đối (0–1): trong các move cân bằng cách mức cải thiện tốt nhất không quá 15%, move heal được một group soft-anti-affinity được chọn. Ví dụ: tốt nhất 2,00, một move heal 1,80 (thấp hơn 10%) được chọn |
 | `ALERT_EMAIL_TO`, `ALERT_EMAIL_FROM`, `SMTP_SERVER`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | tắt | Gửi email cảnh báo. Có mật khẩu thì `chmod 600` file này |
+| `OPENSEARCH_URL`, `OPENSEARCH_USER`, `OPENSEARCH_PASSWORD`, `OPENSEARCH_INDEX_PATTERN`, `OPENSEARCH_TIMEOUT`, `OPENSEARCH_VERIFY_TLS` | tắt | Migration lỗi thì hiện các dòng ERROR quanh thời điểm đó từ central logging ([vận hành §13](operations.vi.md#13-tra-cứu-nguyên-nhân-lỗi-opensearch-tùy-chọn)). Chỉ hiển thị, fail-open |
 | `PROMETHEUS_CPU_USED`, `PROMETHEUS_MEM_USED`, … | dựng từ tên job | Thay query host nếu label của bạn khác |
 
 Các ngưỡng được kiểm lúc khởi động (trong khoảng 0–100, RAM critical phải cao hơn RAM hotspot); với `--verbose`, mỗi lượt chạy ghi log giá trị đang dùng. Muốn giữ hành vi của `wloadbalancer.py` cũ thì đặt `RAM_HOTSPOT_THRESHOLD=75`, `RAM_CRITICAL_THRESHOLD=85`, `CPU_HOTSPOT_THRESHOLD=85`, `MIN_IMPROVEMENT_THRESHOLD=0.05`.
@@ -301,6 +302,8 @@ Tham số hay chỉnh:
 | `--required-containers` | `nova_compute nova_libvirt nova_ssh ovn_controller openvswitch_db openvswitch_vswitchd neutron_ovn_metadata_agent` | Dùng ML2/OVS thay cho OVN |
 | `--container-engine` | `docker` | Dùng `podman` |
 | `--notify` | `all` | `fail` chỉ gửi khi STOPPED, `summary` gửi thêm khi FINISHED, `off` tắt |
+
+Ví dụ `--notify` với một run 3 host trơn tru: `all` gửi 5 mail (STARTED + mỗi host 1 DONE + FINISHED), `summary` gửi 1 (FINISHED), `fail` gửi 0 — nhưng nếu host 2 đổ thì mọi mức trừ `off` đều gửi mail STOPPED. Chọn `fail` khi ngồi canh terminal, `summary` cho run dài không canh, giữ `all` cho run qua cron để sáng ra đọc lại từ mailbox. Dry-run không bao giờ gửi mail, và chưa khai `ALERT_EMAIL_TO`/`SMTP_SERVER` trong config thì mức nào cũng im lặng.
 
 Đặt các timeout **ngay từ lần chạy đầu**, vì chúng là một phần định danh của lần chạy; đổi giữa chừng thì tool không cho resume.
 

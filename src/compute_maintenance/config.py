@@ -419,6 +419,27 @@ DEFAULT_SMTP_PASSWORD = ""
 DEFAULT_SMTP_STARTTLS = False
 
 
+# Optional OpenSearch lookup: when OPENSEARCH_URL is set, a failed migration is
+# followed by one read-only query for ERROR/CRITICAL log lines around the
+# failure window (central logging indices). Empty URL disables the feature.
+DEFAULT_OPENSEARCH_URL = ""
+
+
+DEFAULT_OPENSEARCH_USER = ""
+
+
+DEFAULT_OPENSEARCH_PASSWORD = ""
+
+
+DEFAULT_OPENSEARCH_INDEX_PATTERN = "openstack-kolla-*"
+
+
+DEFAULT_OPENSEARCH_TIMEOUT = 5
+
+
+DEFAULT_OPENSEARCH_VERIFY_TLS = True
+
+
 POLL_INTERVAL = 2
 
 
@@ -810,6 +831,12 @@ class LoadbalancerConfig:
         smtp_user=None,
         smtp_password=None,
         smtp_starttls=False,
+        opensearch_url=DEFAULT_OPENSEARCH_URL,
+        opensearch_user=DEFAULT_OPENSEARCH_USER,
+        opensearch_password=DEFAULT_OPENSEARCH_PASSWORD,
+        opensearch_index_pattern=DEFAULT_OPENSEARCH_INDEX_PATTERN,
+        opensearch_timeout=DEFAULT_OPENSEARCH_TIMEOUT,
+        opensearch_verify_tls=DEFAULT_OPENSEARCH_VERIFY_TLS,
         max_instances_per_host=None,
         max_instances_per_host_default=DEFAULT_MAX_INSTANCES_PER_HOST,
         exclude_vms_file=DEFAULT_EXCLUDE_VMS_FILE,
@@ -871,6 +898,14 @@ class LoadbalancerConfig:
         self.smtp_user = smtp_user
         self.smtp_password = smtp_password
         self.smtp_starttls = smtp_starttls
+        self.opensearch_url = opensearch_url
+        self.opensearch_user = opensearch_user
+        self.opensearch_password = opensearch_password
+        self.opensearch_index_pattern = opensearch_index_pattern
+        if type(opensearch_timeout) is not int or opensearch_timeout < 1:
+            raise _errors.ConfigError("OPENSEARCH_TIMEOUT must be a positive integer (seconds)")
+        self.opensearch_timeout = opensearch_timeout
+        self.opensearch_verify_tls = opensearch_verify_tls
         self.max_instances_per_host = max_instances_per_host or {}
         self.max_instances_per_host_default = max_instances_per_host_default
         self.exclude_vms_file = exclude_vms_file
@@ -1021,6 +1056,14 @@ class LoadbalancerConfig:
             smtp_user=getenv("SMTP_USER") or DEFAULT_SMTP_USER,
             smtp_password=getenv("SMTP_PASSWORD") or DEFAULT_SMTP_PASSWORD,
             smtp_starttls=env_bool("SMTP_STARTTLS", DEFAULT_SMTP_STARTTLS),
+            opensearch_url=getenv("OPENSEARCH_URL") or DEFAULT_OPENSEARCH_URL,
+            opensearch_user=getenv("OPENSEARCH_USER") or DEFAULT_OPENSEARCH_USER,
+            opensearch_password=getenv("OPENSEARCH_PASSWORD") or DEFAULT_OPENSEARCH_PASSWORD,
+            opensearch_index_pattern=(getenv("OPENSEARCH_INDEX_PATTERN")
+                                      or DEFAULT_OPENSEARCH_INDEX_PATTERN),
+            opensearch_timeout=env_int("OPENSEARCH_TIMEOUT", DEFAULT_OPENSEARCH_TIMEOUT),
+            opensearch_verify_tls=env_bool("OPENSEARCH_VERIFY_TLS",
+                                           DEFAULT_OPENSEARCH_VERIFY_TLS),
             max_instances_per_host=max_instances_map,
             max_instances_per_host_default=max_instances_default,
             exclude_vms_file=getenv("EXCLUDE_VMS_FILE") or DEFAULT_EXCLUDE_VMS_FILE,

@@ -22,7 +22,7 @@ cli/            parse tham số, wiring, exit code             (import mọi t�
 presentation/   văn bản báo cáo cho người đọc                (import application, domain)
 application/    điều phối: run, round, state, journal        (import domain, adapters)
 adapters/       toàn bộ I/O: OpenStack SDK/REST, Prometheus,
-                file, lock, ssh, mail                        (import domain, config)
+                OpenSearch, file, lock, ssh, mail            (import domain, config)
 domain/         logic quyết định thuần, tuyệt đối không I/O  (chỉ import config)
 config.py       ngưỡng, key, parse; paths.py: vị trí file
 ```
@@ -35,7 +35,7 @@ Các quy tắc giữ cấu trúc này khỏe:
 4. Dữ liệu đi qua ranh giới tầng là dataclass: một aggregate đã đánh giá là `PlanContext` (`domain/plan_context.py`), đọc theo thuộc tính; code mới không được thêm state dạng dict khóa chuỗi (xem §9).
 5. Chiều phụ thuộc một chiều, từ trên xuống theo danh sách trên. Nếu một import muốn đi ngược, thiết kế đang sai.
 
-Bản đồ module (lớn trước): `application/migrations.py` thực thi plan, revalidation, theo dõi tiến độ, nối journal; `config.py` key, parse, `RuntimeSettings`; `application/snapshots.py` snapshot cụm, bù tải VM mới đến, dựng `PlanContext`; `adapters/openstack.py`; `presentation/reports.py`; `application/balancing.py` vòng balance/drain; `application/stages.py` hành động các stage rolling-maint; `domain/drain.py` xếp chỗ drain fail-closed; `adapters/prometheus.py`; `application/recovery.py` reconcile journal và settle; `application/maintenance.py` runner rolling-maint; package `domain/balance/` (rc12 tách từ `balance.py` cũ, mọi tên vẫn được re-export): `makeroom.py` MAKE_ROOM, `filters.py` điều kiện VM ứng viên + chuỗi lọc đích + chặn hotspot, `heal.py` heal soft-anti-affinity, `scoring.py` tìm move trực tiếp và tie-break, `modes.py` thang mode, baseline, ngưỡng, `classify.py` detail status và reason; `domain/plan_context.py` `PlanContext` / `PlanLabels`; `domain/severity.py` mapping severity và exit code (nguồn duy nhất).
+Bản đồ module (lớn trước): `application/migrations.py` thực thi plan, revalidation, theo dõi tiến độ, nối journal; `config.py` key, parse, `RuntimeSettings`; `application/snapshots.py` snapshot cụm, bù tải VM mới đến, dựng `PlanContext`; `adapters/openstack.py`; `presentation/reports.py`; `application/balancing.py` vòng balance/drain; `application/stages.py` hành động các stage rolling-maint; `domain/drain.py` xếp chỗ drain fail-closed; `adapters/prometheus.py`; `adapters/log_search.py` tra nguyên nhân lỗi qua OpenSearch rc14 (chỉ hiển thị, fail-open); `application/recovery.py` reconcile journal và settle; `application/maintenance.py` runner rolling-maint; package `domain/balance/` (rc12 tách từ `balance.py` cũ, mọi tên vẫn được re-export): `makeroom.py` MAKE_ROOM, `filters.py` điều kiện VM ứng viên + chuỗi lọc đích + chặn hotspot, `heal.py` heal soft-anti-affinity, `scoring.py` tìm move trực tiếp và tie-break, `modes.py` thang mode, baseline, ngưỡng, `classify.py` detail status và reason; `domain/plan_context.py` `PlanContext` / `PlanLabels`; `domain/severity.py` mapping severity và exit code (nguồn duy nhất).
 
 ### 2.1 Muốn sửa gì thì mở file nào
 
@@ -59,6 +59,7 @@ Bản đồ module (lớn trước): `application/migrations.py` thực thi plan
 | Reconcile journal, settle, xử lý UNKNOWN | `application/recovery.py` |
 | Hành vi một stage rolling-maint | `application/stages.py` (trình tự/checkpoint: `application/maintenance.py`) |
 | Một lời gọi API OpenStack | `adapters/openstack.py` |
+| Tra nguyên nhân lỗi trong central logging (rc14, chỉ hiển thị) | `adapters/log_search.py` (gọi từ 2 nhánh lỗi của `application/migrations.py`) |
 | Lệnh ssh/scp tới compute | `adapters/commands.py` |
 | Câu chữ báo cáo cho người đọc | `presentation/reports.py` |
 | Field trong event JSONL | nơi phát event trong `application/balancing.py` / `migrations.py` |

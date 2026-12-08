@@ -256,4 +256,11 @@ Other cases:
 - Before an approved upgrade window, record and pause the automatic apt timers/unattended-upgrades following your host runbook, verify that no other apt/dpkg process is active, and restore the previous schedule afterwards.
 - Never edit the checkpoint `package_plan` to bypass the guard.
 
+## 13. Failure cause lookup (OpenSearch, optional)
+
+- With `OPENSEARCH_URL` set (see `wbalancer.conf.example`), a FAILED, timed-out or stuck migration is followed by **one read-only search** of the central-logging indices (Kolla Fluentd schema), and up to 5 ERROR/CRITICAL lines around the failure are logged and appended to the event/email `detail` as `probable cause (opensearch): …`. Empty URL (the default) disables the feature and nothing changes.
+- Search window: 60 s before submit to 120 s after the failure was observed. Three passes, most to least specific: lines naming the VM UUID, then `nova-*` errors on the step's two hosts, then `nova-*` errors anywhere (API/conductor errors land on controllers and do not always name the instance).
+- **Display-only and fail-open:** the result never feeds a balancing or recovery decision, and a dead, slow (`OPENSEARCH_TIMEOUT`, default 5 s) or misconfigured OpenSearch only logs a warning — the run's outcome is identical.
+- The account only needs read access to the log indices (`OPENSEARCH_INDEX_PATTERN`, default `openstack-kolla-*`). With a password in the config file, keep it mode 600. Self-signed lab certificate: `OPENSEARCH_VERIFY_TLS=false`.
+
 Validation results per release: [CHANGELOG](../CHANGELOG.md).

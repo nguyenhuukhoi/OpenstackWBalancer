@@ -105,6 +105,19 @@ PROMETHEUS_LIBVIRT_JOB=libvirt
 #SMTP_PASSWORD=
 #SMTP_STARTTLS=false
 
+# ---------------------------------------- optional: failure cause lookup ---
+# With OPENSEARCH_URL set, a FAILED migration is followed by one read-only
+# search of the central-logging indices (Kolla Fluentd schema) and the
+# ERROR/CRITICAL lines around the failure are shown and recorded with the
+# event. Display-only: no balancing decision reads it, and a dead OpenSearch
+# never fails the run. Empty = disabled. With a password set, mode 600.
+#OPENSEARCH_URL=https://opensearch.example.com:9200
+#OPENSEARCH_USER=
+#OPENSEARCH_PASSWORD=
+#OPENSEARCH_INDEX_PATTERN=openstack-kolla-*
+#OPENSEARCH_TIMEOUT=5
+#OPENSEARCH_VERIFY_TLS=true
+
 # ------------------------------------------------------ advanced: queries ---
 # Built from the job names above by default; override only if your labels differ.
 # Custom queries must keep the raw exporter series the freshness check reads.

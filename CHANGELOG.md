@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0rc14 (2026-11-14)
+
+New optional feature, off by default: with `OPENSEARCH_URL` configured, a failed, timed-out or stuck migration is followed by one read-only OpenSearch query against the central-logging indices (Kolla Fluentd schema), and up to 5 ERROR/CRITICAL lines around the failure window are logged and appended to the failure event's and alert email's `detail` as `probable cause (opensearch): …`. Three query passes, most to least specific: lines naming the VM UUID, `nova-*` errors on the step's hosts, `nova-*` errors anywhere in the window. Display-only and fail-open: the lookup never feeds a balancing or recovery decision, and an unreachable, slow or misconfigured OpenSearch logs one warning and changes nothing (verified by unit tests; the query shapes were validated live against OpenSearch 3.9.0 holding the lab cloud's logs, finding the real `nova-api` ValidationError burst around the 2026-11-12 lab migration). With the feature unconfigured every code path is unchanged.
+
+### Added
+- `adapters/log_search.py`: `migration_failure_context()` (requests-based `_search`, epoch-millis window 60 s before submit to 120 s after failure, 5-line / 300-char caps).
+- Config keys `OPENSEARCH_URL`, `OPENSEARCH_USER`, `OPENSEARCH_PASSWORD`, `OPENSEARCH_INDEX_PATTERN` (default `openstack-kolla-*`), `OPENSEARCH_TIMEOUT` (default 5, validated positive integer), `OPENSEARCH_VERIFY_TLS` (default true); documented in `wbalancer.conf.example` and operations guide §13.
+- Both failure paths of `execute_migration_step` (submit/monitor exception and terminal failed/timeout/stuck result) enrich `failure_detail` before the event, email and cooldown are written.
+- Tests: `tests/test_rc14_log_search.py` (13 cases: disabled, query shapes, window maths, three-pass fallback, truncation, fail-open on HTTP and JSON errors, config defaults and validation).
+
 ## 1.0.0rc13 (2026-11-12)
 
 Performance-only release: no behavior change — removed wasted API calls. Decisions, plans, report text, JSONL events, exit codes, the journal and the cooldown file are identical to rc12: a differential harness ran the real code of both builds against one deterministic fake cloud (24 scenarios: apply snapshot, revalidation, `--dry-run`, `--monitor-only`, `-y`, the MAKE_ROOM two-step flow, drain dry-run and apply with and without arrival compensation, a pending journal intent, Keystone and hypervisor-detail read failures, journal-less library calls) and found 0 differences in stdout, events, exit codes, journal and cooldown files, final VM placement and log lines, apart from the `Built all-project Nova cache …` INFO line of each removed Nova server-list read. The six items are class A of the 2026-11-11 redundancy review; its class B (safety double checks such as the pre-submit refresh and the MAKE_ROOM step-2 double refresh) is deliberately untouched.

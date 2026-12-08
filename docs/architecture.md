@@ -22,7 +22,7 @@ cli/            argument parsing, wiring, exit codes        (imports everything 
 presentation/   human-readable report text                  (imports application, domain)
 application/    orchestration: runs, rounds, state, journal (imports domain, adapters)
 adapters/       all I/O: OpenStack SDK/REST, Prometheus,
-                files, locks, ssh, mail                     (imports domain, config)
+                OpenSearch, files, locks, ssh, mail         (imports domain, config)
 domain/         pure decision logic, no I/O at all          (imports config only)
 config.py       thresholds, keys, parsing; paths.py: file locations
 ```
@@ -35,7 +35,7 @@ Rules that keep this healthy:
 4. Data crossing a layer boundary is a dataclass: an evaluated aggregate is a `PlanContext` (`domain/plan_context.py`), read by attribute; new code must not add stringly-typed dict state (see §9).
 5. Dependency direction is one-way, downwards in the list above. If an import wants to go the other way, the design is wrong.
 
-Module map (largest first): `application/migrations.py` plan execution, revalidation, progress monitoring, journal glue; `config.py` keys, parsing, `RuntimeSettings`; `application/snapshots.py` cluster snapshot, arrival compensation, builds the `PlanContext`; `adapters/openstack.py`; `presentation/reports.py`; `application/balancing.py` balance/drain rounds; `application/stages.py` rolling-maint stage actions; `domain/drain.py` fail-closed drain packing; `adapters/prometheus.py`; `application/recovery.py` journal reconcile and settle; `application/maintenance.py` rolling-maint runner; package `domain/balance/` (rc12 split of the former `balance.py`, all names re-exported): `makeroom.py` MAKE_ROOM, `filters.py` candidate eligibility + destination filter chain + hotspot guards, `heal.py` soft-anti-affinity heal, `scoring.py` direct-move search and tie-breaks, `modes.py` mode ladder, baseline, thresholds, `classify.py` detail status and reason; `domain/plan_context.py` `PlanContext` / `PlanLabels`; `domain/severity.py` severity and exit-code mapping (single source).
+Module map (largest first): `application/migrations.py` plan execution, revalidation, progress monitoring, journal glue; `config.py` keys, parsing, `RuntimeSettings`; `application/snapshots.py` cluster snapshot, arrival compensation, builds the `PlanContext`; `adapters/openstack.py`; `presentation/reports.py`; `application/balancing.py` balance/drain rounds; `application/stages.py` rolling-maint stage actions; `domain/drain.py` fail-closed drain packing; `adapters/prometheus.py`; `adapters/log_search.py` rc14 OpenSearch failure-cause lookup (display-only, fail-open); `application/recovery.py` journal reconcile and settle; `application/maintenance.py` rolling-maint runner; package `domain/balance/` (rc12 split of the former `balance.py`, all names re-exported): `makeroom.py` MAKE_ROOM, `filters.py` candidate eligibility + destination filter chain + hotspot guards, `heal.py` soft-anti-affinity heal, `scoring.py` direct-move search and tie-breaks, `modes.py` mode ladder, baseline, thresholds, `classify.py` detail status and reason; `domain/plan_context.py` `PlanContext` / `PlanLabels`; `domain/severity.py` severity and exit-code mapping (single source).
 
 ### 2.1 Where to change what
 
@@ -59,6 +59,7 @@ Module map (largest first): `application/migrations.py` plan execution, revalida
 | Journal reconcile, settle, UNKNOWN handling | `application/recovery.py` |
 | A rolling-maint stage's behaviour | `application/stages.py` (sequencing/checkpoints: `application/maintenance.py`) |
 | An OpenStack API call | `adapters/openstack.py` |
+| Failure-cause lookup in central logging (rc14, display-only) | `adapters/log_search.py` (hooked from `application/migrations.py` failure paths) |
 | ssh/scp invocation of a compute | `adapters/commands.py` |
 | Human-readable report wording | `presentation/reports.py` |
 | JSONL event fields | emitters in `application/balancing.py` / `migrations.py` |
