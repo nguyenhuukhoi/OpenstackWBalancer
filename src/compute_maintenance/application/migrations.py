@@ -757,6 +757,39 @@ def record_rejected_move(cfg, state, step, plan, step_index, why):
         )
 
 
+def revalidation_refresh_needed(cfg, state, now=None):
+    """Whether re-collecting the snapshot before submit is worth its own cost.
+
+    The refresh makes the decision fresher by exactly the delay between the
+    plan becoming ready and this moment, while postponing the submit by one
+    whole collection. With ``c`` the measured collection time and ``age`` the
+    snapshot's age, that delay is ``age - c``, so the refresh only pays for
+    itself once ``age > 2 * c``: below that it submits on data of the same age
+    it replaced. ``c`` is measured per run, so the threshold scales with the
+    cluster instead of being a fixed constant.
+
+    The targeted pre-submit checks (fresh projection, per-VM server groups,
+    destination Placement capacity, the hard age gate) run either way.
+    """
+    if getattr(cfg, "revalidation_always_refresh", True):
+        return True
+    collected_at = getattr(state, "collected_at", None)
+    collection_seconds = getattr(state, "collection_seconds", None)
+    if collected_at is None or collection_seconds is None:
+        return True  # cost unknown: keep the unconditional refresh
+    age = (time.time() if now is None else now) - collected_at
+    # Near the hard gate a skip would only lose the run to "snapshot expired".
+    if age > _config.REVALIDATION_FORCE_REFRESH_AGE or age > 2 * collection_seconds:
+        return True
+    logging.info(
+        "Pre-submit refresh skipped: the plan is %.1fs old and re-collecting costs about "
+        "%.1fs, so it would submit on data of the same age; the targeted checks still run "
+        "(set REVALIDATION_ALWAYS_REFRESH=true to always refresh).",
+        age, collection_seconds,
+    )
+    return False
+
+
 def execute_migration_step(
     cfg,
     conn,
@@ -789,19 +822,22 @@ def execute_migration_step(
             # A context that does not say how it was planned cannot be
             # revalidated (rc11: the dict raised KeyError here).
             raise _plan_context.PlanContextIncomplete("exclude_unready_hosts")
-        refreshed = _snapshot.evaluate_aggregate_state(
-            cfg, conn, state.aggregate, state.hosts_in_agg,
-            enforce_server_groups=enforce_server_groups, plan_balance=False,
-            exclude_unready_hosts=state.exclude_unready_hosts)
-        if refreshed.error:
-            raise _errors.MigrationExecutionError("fresh snapshot failed: " + refreshed.error)
-        if state.step_improvement_threshold is not None:
-            refreshed.step_improvement_threshold = state.step_improvement_threshold
-        # The refresh plans nothing (plan_balance=False), so its own
-        # classification reads "no technical candidate" / CRITICAL. The
-        # events of this step must describe the executed plan instead.
-        refreshed.event_labels = _report.plan_event_labels(state)
-        state = refreshed
+        if revalidation_refresh_needed(cfg, state):
+            refreshed = _snapshot.evaluate_aggregate_state(
+                cfg, conn, state.aggregate, state.hosts_in_agg,
+                enforce_server_groups=enforce_server_groups, plan_balance=False,
+                exclude_unready_hosts=state.exclude_unready_hosts)
+            if refreshed.error:
+                raise _errors.MigrationExecutionError("fresh snapshot failed: " + refreshed.error)
+            if state.step_improvement_threshold is not None:
+                refreshed.step_improvement_threshold = state.step_improvement_threshold
+            # The refresh plans nothing (plan_balance=False), so its own
+            # classification reads "no technical candidate" / CRITICAL. The
+            # events of this step must describe the executed plan instead.
+            refreshed.event_labels = _report.plan_event_labels(state)
+            state = refreshed
+        # Without the refresh this is the planning context, whose own verdict
+        # is already the one the events must carry, so event_labels stays None.
         try:
             validate_fresh_projection(state, step, plan, prevent_new_hotspot)
         except _errors.MigrationExecutionError as e:
@@ -853,7 +889,7 @@ def execute_migration_step(
     migration_started_datetime = datetime.now()
     submit_error = None
     if journal is not None:
-        if time.time() - state.collected_at > 120:
+        if time.time() - state.collected_at > _config.SUBMIT_MAX_SNAPSHOT_AGE:
             record_rejected_move(cfg, state, step, plan, step_index,
                                  "snapshot expired before submit; re-plan on the next round")
             return None

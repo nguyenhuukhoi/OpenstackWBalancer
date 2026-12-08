@@ -118,6 +118,17 @@ PROMETHEUS_LIBVIRT_JOB=libvirt
 #OPENSEARCH_TIMEOUT=5
 #OPENSEARCH_VERIFY_TLS=true
 
+# -------------------------------------------- advanced: pre-submit refresh ---
+# Before submitting an approved move, apply mode re-collects the aggregate
+# snapshot only when that refresh can pay for itself: it makes the decision
+# fresher by the delay between the plan becoming ready and the submit, while
+# postponing the submit by one whole collection. The default refreshes once the
+# plan is older than twice the measured collection time (or 90 s). The per-step
+# checks - fresh projection, per-VM server groups, destination Placement
+# capacity, and the hard gate on snapshots older than 120 s - always run.
+# Set this to true to restore the unconditional refresh.
+#REVALIDATION_ALWAYS_REFRESH=false
+
 # ------------------------------------------------------ advanced: queries ---
 # Built from the job names above by default; override only if your labels differ.
 # Custom queries must keep the raw exporter series the freshness check reads.

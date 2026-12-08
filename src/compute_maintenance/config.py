@@ -440,6 +440,24 @@ DEFAULT_OPENSEARCH_TIMEOUT = 5
 DEFAULT_OPENSEARCH_VERIFY_TLS = True
 
 
+# Before submitting an approved move, apply mode re-collects the aggregate
+# snapshot. That refresh only makes the decision fresher by the delay between
+# the plan becoming ready and the submit, while costing a full collection; it
+# is worth it only when that delay exceeds the collection time (see
+# migrations.revalidation_refresh_needed). Setting this to true restores the
+# unconditional refresh.
+DEFAULT_REVALIDATION_ALWAYS_REFRESH = False
+
+# Refresh regardless once the snapshot approaches SUBMIT_MAX_SNAPSHOT_AGE, so a
+# cluster whose collection is slow enough that 2x its duration would overshoot
+# does not skip the refresh and then lose the whole run to the hard age gate.
+REVALIDATION_FORCE_REFRESH_AGE = 90
+
+# A snapshot older than this is never submitted from (hard gate before
+# journal.begin).
+SUBMIT_MAX_SNAPSHOT_AGE = 120
+
+
 POLL_INTERVAL = 2
 
 
@@ -837,6 +855,7 @@ class LoadbalancerConfig:
         opensearch_index_pattern=DEFAULT_OPENSEARCH_INDEX_PATTERN,
         opensearch_timeout=DEFAULT_OPENSEARCH_TIMEOUT,
         opensearch_verify_tls=DEFAULT_OPENSEARCH_VERIFY_TLS,
+        revalidation_always_refresh=DEFAULT_REVALIDATION_ALWAYS_REFRESH,
         max_instances_per_host=None,
         max_instances_per_host_default=DEFAULT_MAX_INSTANCES_PER_HOST,
         exclude_vms_file=DEFAULT_EXCLUDE_VMS_FILE,
@@ -906,6 +925,7 @@ class LoadbalancerConfig:
             raise _errors.ConfigError("OPENSEARCH_TIMEOUT must be a positive integer (seconds)")
         self.opensearch_timeout = opensearch_timeout
         self.opensearch_verify_tls = opensearch_verify_tls
+        self.revalidation_always_refresh = revalidation_always_refresh
         self.max_instances_per_host = max_instances_per_host or {}
         self.max_instances_per_host_default = max_instances_per_host_default
         self.exclude_vms_file = exclude_vms_file
@@ -1064,6 +1084,8 @@ class LoadbalancerConfig:
             opensearch_timeout=env_int("OPENSEARCH_TIMEOUT", DEFAULT_OPENSEARCH_TIMEOUT),
             opensearch_verify_tls=env_bool("OPENSEARCH_VERIFY_TLS",
                                            DEFAULT_OPENSEARCH_VERIFY_TLS),
+            revalidation_always_refresh=env_bool("REVALIDATION_ALWAYS_REFRESH",
+                                                 DEFAULT_REVALIDATION_ALWAYS_REFRESH),
             max_instances_per_host=max_instances_map,
             max_instances_per_host_default=max_instances_default,
             exclude_vms_file=getenv("EXCLUDE_VMS_FILE") or DEFAULT_EXCLUDE_VMS_FILE,

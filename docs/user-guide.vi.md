@@ -153,6 +153,7 @@ Các khóa tùy chọn hay dùng:
 | `SOFT_AA_TIEBREAK_MARGIN` | `0.15` | Khoảng tương đối (0–1): trong các move cân bằng cách mức cải thiện tốt nhất không quá 15%, move heal được một group soft-anti-affinity được chọn. Ví dụ: tốt nhất 2,00, một move heal 1,80 (thấp hơn 10%) được chọn |
 | `ALERT_EMAIL_TO`, `ALERT_EMAIL_FROM`, `SMTP_SERVER`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | tắt | Gửi email cảnh báo. Có mật khẩu thì `chmod 600` file này |
 | `OPENSEARCH_URL`, `OPENSEARCH_USER`, `OPENSEARCH_PASSWORD`, `OPENSEARCH_INDEX_PATTERN`, `OPENSEARCH_TIMEOUT`, `OPENSEARCH_VERIFY_TLS` | tắt | Migration lỗi thì hiện các dòng ERROR quanh thời điểm đó từ central logging ([vận hành §13](operations.vi.md#13-tra-cứu-nguyên-nhân-lỗi-opensearch-tùy-chọn)). Chỉ hiển thị, fail-open |
+| `REVALIDATION_ALWAYS_REFRESH` | `false` | `true` thì chụp lại toàn bộ snapshot trước mọi lần submit, kể cả khi kế hoạch mới một giây tuổi. Mặc định chỉ chụp lại khi kế hoạch cũ hơn hai lần thời lượng chụp đo được ([hướng dẫn vận hành §5](operations.vi.md#5-độ-tươi-của-metric-và-cửa-sổ-settle)); các kiểm tra của từng bước thì luôn chạy |
 | `PROMETHEUS_CPU_USED`, `PROMETHEUS_MEM_USED`, … | dựng từ tên job | Thay query host nếu label của bạn khác |
 
 Các ngưỡng được kiểm lúc khởi động (trong khoảng 0–100, RAM critical phải cao hơn RAM hotspot); với `--verbose`, mỗi lượt chạy ghi log giá trị đang dùng. Muốn giữ hành vi của `wloadbalancer.py` cũ thì đặt `RAM_HOTSPOT_THRESHOLD=75`, `RAM_CRITICAL_THRESHOLD=85`, `CPU_HOTSPOT_THRESHOLD=85`, `MIN_IMPROVEMENT_THRESHOLD=0.05`.

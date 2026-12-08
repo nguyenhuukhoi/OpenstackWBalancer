@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.0rc15 (2026-12-08)
+
+The pre-submit snapshot refresh now runs only when it can pay for itself. Apply mode used to re-collect the whole aggregate snapshot before every submit, even when the plan was one second old. That refresh makes the decision fresher by exactly the delay between the plan becoming ready and the submit, while postponing the submit by one full collection, so below `age > 2 × collection_time` it submits on data of the same age it just replaced. Measured on an 18-host / 784-VM production aggregate: a collection takes about 30 s, the operator answered the prompt in about 4 s, and the refresh moved the oldest data used at submit time from 31 s to 34 s while costing 30 s and roughly 1500 API calls (784-server all-projects list, 672 Prometheus queries, every server group). The threshold is the snapshot's own measured `collection_seconds`, so it scales with the cluster instead of being a fixed constant; rc13 had deliberately left this double check in place, and the decision is now reversed on measurement rather than on principle.
+
+Drain benefits most: each round already re-plans from a fresh snapshot and then collected a second one per VM, so a 28-VM drain on an aggregate of this size spent about 14 minutes re-reading state it had just read.
+
+Nothing else about the submit path changes. The fresh projection, the per-VM server-group context, destination Placement capacity, the migration-tracking precheck and the hard gate that refuses any snapshot older than 120 s all run exactly as before, on every step; MAKE_ROOM step 2 still always refreshes, because step 1 just changed the cloud.
+
+### Added
+- `application/migrations.py`: `revalidation_refresh_needed()` — refreshes when the cost is unknown, when the snapshot is older than twice its collection time, or when it is older than 90 s (the ceiling keeps a slow-collecting cluster from skipping the refresh and then losing the run to the 120 s gate).
+- Config key `REVALIDATION_ALWAYS_REFRESH` (default `false`) restores the unconditional refresh without a rollback; documented in `wbalancer.conf.example`, user guide §4.2 and operations guide §5.
+- `config.SUBMIT_MAX_SNAPSHOT_AGE` (120) replaces the literal in the submit gate, next to `REVALIDATION_FORCE_REFRESH_AGE` (90) so the two cannot drift apart.
+- Tests: `tests/test_rc15_revalidation_age_gate.py` (19 cases: break-even either side of `2 × c`, scaling with collection time, fail-safe when the cost or timestamp is unknown or the config key is absent, the 90 s ceiling, the escape hatch, config default and environment override, and end-to-end proof that a fresh plan submits with zero extra snapshots while the targeted checks still run).
+
 ## 1.0.0rc14 (2026-11-14)
 
 New optional feature, off by default: with `OPENSEARCH_URL` configured, a failed, timed-out or stuck migration is followed by one read-only OpenSearch query against the central-logging indices (Kolla Fluentd schema), and up to 5 ERROR/CRITICAL lines around the failure window are logged and appended to the failure event's and alert email's `detail` as `probable cause (opensearch): …`. Three query passes, most to least specific: lines naming the VM UUID, `nova-*` errors on the step's hosts, `nova-*` errors anywhere in the window. Display-only and fail-open: the lookup never feeds a balancing or recovery decision, and an unreachable, slow or misconfigured OpenSearch logs one warning and changes nothing (verified by unit tests; the query shapes were validated live against OpenSearch 3.9.0 holding the lab cloud's logs, finding the real `nova-api` ValidationError burst around the 2026-11-12 lab migration). With the feature unconfigured every code path is unchanged.
