@@ -14,7 +14,7 @@ Dành cho người đang chạy bản script đơn [OpenstackWBalancer](https://
 | Kết nối OpenStack | `openstack.connect(cloud='openstack')` | Cùng lời gọi, nên credential đang chạy được thì vẫn chạy được; tên cloud nay đổi được bằng `OS_CLOUD` / `--os-cloud` |
 | File config mặc định | `/etc/loadleveller-secrets.conf` | `/etc/wbalancer/wbalancer.conf`, hoặc dùng `--config` trỏ về file cũ |
 | Tên job Prometheus | Sửa thẳng trong code (`PROMETHEUS_NODE_JOB = '…'`) | **Bắt buộc** khai trong config: `PROMETHEUS_NODE_JOB`, `PROMETHEUS_LIBVIRT_JOB` |
-| `PROMETHEUS_QUERY_URL` | Có giá trị mặc định | **Bắt buộc**, thiếu thì báo lỗi |
+| `PROMETHEUS_URL` | Có giá trị mặc định | **Bắt buộc**, và chỉ là base URL; khóa cũ `PROMETHEUS_QUERY_URL` vẫn dùng được |
 | Allocation ratio | Lấy từ openstack-exporter (`PROMETHEUS_CPU_RATIO`, `PROMETHEUS_MEM_RATIO`) | Lấy thẳng từ **Placement**; không cần openstack-exporter, các khóa cũ bị bỏ qua kèm cảnh báo |
 | File cooldown | `/var/log/loadleveller_vm_cooldown.json` | `/var/lib/wbalancer/vm-cooldown.json`. **Cùng định dạng**, copy sang là giữ được cooldown |
 | Log sự kiện | `/var/log/loadleveller_migration_events.jsonl` | `/var/log/wbalancer/migrations.jsonl` |

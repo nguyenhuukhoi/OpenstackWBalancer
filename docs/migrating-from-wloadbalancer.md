@@ -14,7 +14,7 @@ For operators running the single-script version of [OpenstackWBalancer](https://
 | OpenStack connection | `openstack.connect(cloud='openstack')` | Same call, so credentials that work today keep working; the cloud name can now be changed with `OS_CLOUD` / `--os-cloud` |
 | Default config file | `/etc/loadleveller-secrets.conf` | `/etc/wbalancer/wbalancer.conf`, or point `--config` at the old file |
 | Prometheus job names | Edited directly in the code (`PROMETHEUS_NODE_JOB = '…'`) | **Required** in the config: `PROMETHEUS_NODE_JOB`, `PROMETHEUS_LIBVIRT_JOB` |
-| `PROMETHEUS_QUERY_URL` | Has a default value | **Required**; missing means an error |
+| `PROMETHEUS_URL` | Has a default value | **Required**, and the base URL only; the old `PROMETHEUS_QUERY_URL` still works |
 | Allocation ratio | Read from openstack-exporter (`PROMETHEUS_CPU_RATIO`, `PROMETHEUS_MEM_RATIO`) | Read directly from **Placement**; openstack-exporter is not needed, the old keys are ignored with a warning |
 | Cooldown file | `/var/log/loadleveller_vm_cooldown.json` | `/var/lib/wbalancer/vm-cooldown.json`. **Same format**: copy it over to keep the cooldowns |
 | Event log | `/var/log/loadleveller_migration_events.jsonl` | `/var/log/wbalancer/migrations.jsonl` |

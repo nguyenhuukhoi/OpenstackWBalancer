@@ -598,7 +598,14 @@ class StageActions:
                 raise _maint_errors.StepFailed("duplicate Prometheus health target: " + key)
             result[key] = row["value"][1] == "1" and 0 <= ages.get(key, float("inf")) <= 120
         if not result:
-            raise _maint_errors.StepFailed("no Prometheus health targets for " + address)
+            # Explicit --prom-url is a requirement; a URL inherited from the
+            # balancer config is best effort, so a host Prometheus does not
+            # scrape must not stop maintenance the other five checks can judge.
+            if getattr(self.args, "prom_url_explicit", True):
+                raise _maint_errors.StepFailed("no Prometheus health targets for " + address)
+            _maint_settings.log.warning(
+                "  no Prometheus target for %s at the balancer's PROMETHEUS_URL; skipping the "
+                "Prometheus health check (pass --prom-url to require it)", address)
         return result
 
     def prom_targets_down(self, address):

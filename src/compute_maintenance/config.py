@@ -23,6 +23,7 @@ import json
 import logging
 import math
 import os
+import re
 import sys
 import types
 
@@ -395,7 +396,26 @@ MIGRATION_RECORD_DISCOVERY_TIMEOUT = 120.0
 
 # No built-in default: a missing URL must fail closed instead of sending
 # PromQL to an unrelated (public) host name.
+PROMETHEUS_URL = None
+
+# Obsolete spelling of PROMETHEUS_URL: the full query endpoint. Still read, and
+# reduced to its base, so no deployed config file changes meaning.
 PROMETHEUS_QUERY_URL = None
+
+PROMETHEUS_QUERY_PATH = "/api/v1/query"
+PROMETHEUS_TARGETS_PATH = "/api/v1/targets"
+
+
+def prometheus_base_url(value):
+    """The Prometheus base URL, accepted in either spelling.
+
+    One concept is stored everywhere: the base, which the query and the targets
+    paths are appended to. A value that still ends in the query endpoint (every
+    config written before PROMETHEUS_URL existed, and anything copied out of
+    one) is reduced to its base, so appending never doubles the path.
+    """
+    text = str(value or "").strip().rstrip("/")
+    return re.sub(re.escape(PROMETHEUS_QUERY_PATH) + r"/?$", "", text)
 
 
 DEFAULT_ALERT_EMAIL_TO = ""
@@ -827,6 +847,7 @@ def apply_migration_timeouts(timeouts):
 class LoadbalancerConfig:
     def __init__(
         self,
+        prometheus_url=PROMETHEUS_URL,
         prometheus_query_url=PROMETHEUS_QUERY_URL,
         prometheus_query_mem_used=DEFAULT_PROMETHEUS_MEM_USED,
         prometheus_query_cpu_used=DEFAULT_PROMETHEUS_CPU_USED,
@@ -894,7 +915,11 @@ class LoadbalancerConfig:
         self.planner_candidate_budget = planner_candidate_budget
         self.compensation_cpu_window_seconds = compensation_cpu_window_seconds
         self.prometheus_libvirt_job = prometheus_libvirt_job
-        self.prometheus_query_url = prometheus_query_url
+        # One stored concept: the base. Both spellings reduce to it, and the
+        # query endpoint is derived so every existing caller keeps working.
+        self.prometheus_url = prometheus_base_url(prometheus_url or prometheus_query_url)
+        self.prometheus_query_url = (self.prometheus_url + PROMETHEUS_QUERY_PATH
+                                     if self.prometheus_url else "")
         self.prometheus_query_mem_used = prometheus_query_mem_used
         self.prometheus_query_cpu_used = prometheus_query_cpu_used
         self.prometheus_query_vm_ram_rss = prometheus_query_vm_ram_rss
@@ -1046,6 +1071,7 @@ class LoadbalancerConfig:
             planner_candidate_budget=env_int("PLANNER_CANDIDATE_BUDGET", 100000),
             prometheus_node_job=jobs["PROMETHEUS_NODE_JOB"],
             prometheus_libvirt_job=jobs["PROMETHEUS_LIBVIRT_JOB"],
+            prometheus_url=getenv("PROMETHEUS_URL", PROMETHEUS_URL),
             prometheus_query_url=getenv("PROMETHEUS_QUERY_URL", PROMETHEUS_QUERY_URL),
             prometheus_query_mem_used=getenv("PROMETHEUS_MEM_USED", queries["mem_used"]),
             prometheus_query_cpu_used=getenv("PROMETHEUS_CPU_USED", queries["cpu_used"]),
@@ -1091,10 +1117,17 @@ class LoadbalancerConfig:
             exclude_vms_file=getenv("EXCLUDE_VMS_FILE") or DEFAULT_EXCLUDE_VMS_FILE,
         )
 
-        if not (cfg.prometheus_query_url or "").strip():
+        if not cfg.prometheus_url:
             raise _errors.ConfigError(
-                "PROMETHEUS_QUERY_URL is required (e.g. http://prometheus:9090/api/v1/query); "
+                "PROMETHEUS_URL is required (the base URL, e.g. http://prometheus:9090); "
                 f"set it in {filename or DEFAULT_CONFIG_FILE}."
+            )
+        if getenv("PROMETHEUS_QUERY_URL") is not None and getenv("PROMETHEUS_URL") is None:
+            logging.warning(
+                "Config %s: PROMETHEUS_QUERY_URL is the obsolete spelling; rename it to "
+                "PROMETHEUS_URL and drop the %s suffix. The value is still read and reduced "
+                "to its base (%s), so nothing changes until you do.",
+                filename, PROMETHEUS_QUERY_PATH, cfg.prometheus_url,
             )
         if not (cfg.prometheus_query_logical_cpus or "").strip():
             raise _errors.ConfigError("PROMETHEUS_LOGICAL_CPUS is empty; runtime CPU capacity is required.")

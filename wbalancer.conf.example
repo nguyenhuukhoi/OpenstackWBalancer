@@ -9,7 +9,7 @@
 
 # ---------------------------------------------------------------- required ---
 # Prometheus instant-query endpoint (must end with /api/v1/query).
-PROMETHEUS_QUERY_URL=http://prometheus.example:9090/api/v1/query
+PROMETHEUS_URL=http://prometheus.example:9090
 # Job names of node_exporter (label "alias" = Nova host name) and of the libvirt
 # exporter (labels "host" = Nova host name, "instanceId" = VM UUID).
 PROMETHEUS_NODE_JOB=node

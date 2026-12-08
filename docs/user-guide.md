@@ -126,7 +126,7 @@ install -m 600 wbalancer.conf.example /etc/wbalancer/wbalancer.conf
 The minimum is 3 lines:
 
 ```ini
-PROMETHEUS_QUERY_URL=http://prometheus.example:9090/api/v1/query
+PROMETHEUS_URL=http://prometheus.example:9090
 PROMETHEUS_NODE_JOB=node
 PROMETHEUS_LIBVIRT_JOB=libvirt
 ```
@@ -290,7 +290,7 @@ rolling-maint --profile $P/drain-reboot.yaml -a AGG -i /etc/kolla/multinode --dr
 
 - With option 2, if you name no host, the tool runs every host that is both in the aggregate and in the inventory's `[compute]` group.
 - When the dry-run looks right, drop `--dry-run`. The tool asks for confirmation for each host; add `-y` to auto-approve.
-- Always set `--prom-url`: the tool then requires every Prometheus target of the host to be `up` before re-enabling it.
+- `--prom-url` defaults to `PROMETHEUS_URL` from `--wlb-config`, so the gate that requires every Prometheus target of the host to be `up` is on without repeating yourself. Pass it explicitly to *insist*: a host with no target then stops the run, while the inherited URL only warns and leaves the other five health checks in charge.
 - SSH host keys: the tool follows your OpenSSH configuration (`~/.ssh/config`, `/etc/ssh/ssh_config`) and sets no host-key option itself. `--ssh-strict-host-key` was removed in 1.0.0rc10; drop it from your commands. ssh runs non-interactively (`BatchMode=yes`), so with OpenSSH's default policy a compute whose key is not in `known_hosts`, or whose key changed, stops the run with exit 255. Pre-populate `known_hosts` with the verified keys (`ssh-keyscan -t ed25519 compute-03 >> ~/.ssh/known_hosts`, then compare the fingerprints), or set your policy in `ssh_config` (for example `StrictHostKeyChecking accept-new` under `Host compute-*`). See [operations](operations.md#1-before-the-first-run).
 
 Options you will often adjust:
@@ -359,7 +359,7 @@ With several aggregates, `--monitor-only` exits with the most severe one, ranked
 | `the 'openstack' CLI … was not found` | `python-openstackclient` is missing | Same as above |
 | `… older than the OpenStack 2026.1 baseline …` | The client is older than the tested baseline | Upgrade with the 2026.1 constraints, or re-validate on a lab yourself |
 | `Not running: state from an earlier version was found in /var/lib/wbalancer-v1 …` | Upgraded from 1.0.0rc8 or earlier; the state is still in the old `-v1` directory | Move it as printed ([operations](operations.md#2-state-files-and-locks)) |
-| `PROMETHEUS_QUERY_URL is required` | The URL is missing from the config | Add the full URL, ending in `/api/v1/query` |
+| `PROMETHEUS_URL is required` | The URL is missing from the config | Add the base URL, e.g. `http://prometheus:9090` (the obsolete `PROMETHEUS_QUERY_URL`, ending in `/api/v1/query`, is still accepted) |
 | `PROMETHEUS_NODE_JOB is required` | The job name is missing | Add `PROMETHEUS_NODE_JOB` and `PROMETHEUS_LIBVIRT_JOB` |
 | `Aggregate X skipped: …` / monitor returns 3 | A host lacks metrics, the `alias` label, or Placement data | Run queries A and B from section 2. Other aggregates are still processed |
 | `Not running: …` | A `rolling-maint` or another balance run is in progress | Normal; wait for the next run |

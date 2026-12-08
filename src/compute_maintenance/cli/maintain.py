@@ -21,6 +21,20 @@ import compute_maintenance.profiles.defaults as _maint_settings
 import compute_maintenance.profiles.schema as _maint_profile
 
 
+def prometheus_url_from_config(path):
+    """The balancer's own Prometheus base URL, either spelling, or None.
+
+    Unreadable or keyless config: None, so the runner behaves exactly as it did
+    before the key was shared instead of refusing to start.
+    """
+    try:
+        values = _maint_profile.read_env_file(path) if path else {}
+    except OSError:
+        return None
+    raw = values.get("PROMETHEUS_URL") or values.get("PROMETHEUS_QUERY_URL")
+    return _config.prometheus_base_url(raw) or None
+
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("hosts", nargs="*",
@@ -59,7 +73,11 @@ def parse_args(argv=None):
     p.add_argument("--required-containers", nargs="*", default=None)
     p.add_argument("--ignore-containers", nargs="*", default=None)
     p.add_argument("--ignore-units", nargs="*", default=None)
-    p.add_argument("--prom-url", help="Prometheus base URL; if set, every target of the host must be up")
+    p.add_argument("--prom-url", default=None,
+                   help="Prometheus base URL (e.g. http://prometheus:9090); default: PROMETHEUS_URL "
+                        "from --wlb-config. Given explicitly, a host with no Prometheus target stops "
+                        "the run; derived from the config it only warns and the other health checks "
+                        "still apply")
     p.add_argument("--drain-timeout", type=int, default=None)
     p.add_argument("--boot-timeout", type=int, default=None)
     p.add_argument("--health-timeout", type=int, default=None)
@@ -84,6 +102,13 @@ def parse_args(argv=None):
         args.os_cloud = _config.resolve_os_cloud(args.os_cloud, args.wlb_config)
     except (_errors.ConfigError, OSError) as exc:
         p.error(str(exc))
+    # One Prometheus for both tools: the runner reuses the balancer's own
+    # PROMETHEUS_URL unless told otherwise. Explicit means "I require this
+    # check"; derived means best effort (see prom_snapshot).
+    args.prom_url_explicit = args.prom_url is not None
+    if not args.prom_url_explicit:
+        args.prom_url = prometheus_url_from_config(args.wlb_config)
+    args.prom_url = _config.prometheus_base_url(args.prom_url) or None
     # "-H a,b", "-H a b", "-H a -H b" and positional "a,b" all mean [a, b].
     raw = list(args.hosts) + [h for group in args.host_opts for h in group]
     args.hosts = [h.strip() for item in raw for h in item.split(",") if h.strip()]

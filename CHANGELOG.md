@@ -1,6 +1,25 @@
 # Changelog
 
-## 1.0.0rc15 (2026-12-08)
+## 1.0.0rc15 (2026-12-09)
+
+Two independent changes: one Prometheus key for both tools, and a pre-submit snapshot refresh that only runs when it pays for itself.
+
+### One Prometheus key: `PROMETHEUS_URL`
+
+One Prometheus key for both tools: `PROMETHEUS_URL`, holding the **base** URL. The balancer took the full query endpoint in `PROMETHEUS_QUERY_URL` while `rolling-maint` took the base in `--prom-url`, and the runner never read the balancer's key, so the same Prometheus had to be configured twice in two spellings. Copying one into the other produced `.../api/v1/query/api/v1/query`, a 404, and a run blocked by `no Prometheus health targets` while Prometheus was perfectly healthy. The standard layout was already an unwritten assumption: the scrape-interval read stripped `/api/v1/query` to reach `/api/v1/targets`, and a non-standard query path silently fell back to 60 s, so moving to the base loses nothing that fully worked.
+
+**No deployed config file changes meaning.** Both spellings are accepted and reduced to the base, so an existing `PROMETHEUS_QUERY_URL=http://prom:9090/api/v1/query` still queries exactly `http://prom:9090/api/v1/query`; the obsolete key logs one warning naming its replacement. `rolling-maint` now inherits the URL from `--wlb-config`, which turns the Prometheus health check on for every correctly configured deployment — so a host with no Prometheus target would newly block a run that works today. To prevent that, the inherited URL is best effort (one warning, the other five health checks still gate), while an explicit `--prom-url` keeps meaning "I require this check" and stops the run. Network errors and duplicate `job|instance` targets still fail in both cases.
+
+#### Added
+- `config.prometheus_base_url()`, `PROMETHEUS_QUERY_PATH`, `PROMETHEUS_TARGETS_PATH`: one normalisation, replacing the ad-hoc regex in `adapters/prometheus.py`. `cfg.prometheus_url` is the stored base; `cfg.prometheus_query_url` stays as a derived attribute, so the ~15 `do_query`/`get_metrics` call sites are untouched.
+- `cli/maintain.py`: `prometheus_url_from_config()` plus `args.prom_url_explicit`; an unreadable or keyless config leaves the runner exactly as before rather than refusing to start.
+- Tests: `tests/test_rc15_prometheus_url.py` (24 cases; the load-bearing one is `test_an_existing_config_file_queries_the_same_url`).
+
+#### Changed
+- `PROMETHEUS_QUERY_URL` is obsolete in favour of `PROMETHEUS_URL`; still read, with a warning. The required-key error now names `PROMETHEUS_URL` and shows a base URL.
+- Compatibility note: `prom_url` is part of the `health_environment` checkpoint identity, so a rolling-maint run interrupted on an older version sees a changed identity after upgrading. Upgrading mid-run was already unsupported (`config_sha256` is in the same identity).
+
+### Pre-submit snapshot refresh only when it pays for itself
 
 The pre-submit snapshot refresh now runs only when it can pay for itself. Apply mode used to re-collect the whole aggregate snapshot before every submit, even when the plan was one second old. That refresh makes the decision fresher by exactly the delay between the plan becoming ready and the submit, while postponing the submit by one full collection, so below `age > 2 × collection_time` it submits on data of the same age it just replaced. Measured on an 18-host / 784-VM production aggregate: a collection takes about 30 s, the operator answered the prompt in about 4 s, and the refresh moved the oldest data used at submit time from 31 s to 34 s while costing 30 s and roughly 1500 API calls (784-server all-projects list, 672 Prometheus queries, every server group). The threshold is the snapshot's own measured `collection_seconds`, so it scales with the cluster instead of being a fixed constant; rc13 had deliberately left this double check in place, and the decision is now reversed on measurement rather than on principle.
 
@@ -8,7 +27,7 @@ Drain benefits most: each round already re-plans from a fresh snapshot and then 
 
 Nothing else about the submit path changes. The fresh projection, the per-VM server-group context, destination Placement capacity, the migration-tracking precheck and the hard gate that refuses any snapshot older than 120 s all run exactly as before, on every step; MAKE_ROOM step 2 still always refreshes, because step 1 just changed the cloud.
 
-### Added
+#### Added
 - `application/migrations.py`: `revalidation_refresh_needed()` — refreshes when the cost is unknown, when the snapshot is older than twice its collection time, or when it is older than 90 s (the ceiling keeps a slow-collecting cluster from skipping the refresh and then losing the run to the 120 s gate).
 - Config key `REVALIDATION_ALWAYS_REFRESH` (default `false`) restores the unconditional refresh without a rollback; documented in `wbalancer.conf.example`, user guide §4.2 and operations guide §5.
 - `config.SUBMIT_MAX_SNAPSHOT_AGE` (120) replaces the literal in the submit gate, next to `REVALIDATION_FORCE_REFRESH_AGE` (90) so the two cannot drift apart.

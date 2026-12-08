@@ -126,7 +126,7 @@ install -m 600 wbalancer.conf.example /etc/wbalancer/wbalancer.conf
 Tối thiểu cần 3 dòng:
 
 ```ini
-PROMETHEUS_QUERY_URL=http://prometheus.example:9090/api/v1/query
+PROMETHEUS_URL=http://prometheus.example:9090
 PROMETHEUS_NODE_JOB=node
 PROMETHEUS_LIBVIRT_JOB=libvirt
 ```
@@ -290,7 +290,7 @@ rolling-maint --profile $P/drain-reboot.yaml -a AGG -i /etc/kolla/multinode --dr
 
 - Với cách 2, nếu không chỉ định host thì tool chạy mọi host vừa thuộc aggregate vừa nằm trong nhóm `[compute]` của inventory.
 - Dry-run ổn thì bỏ `--dry-run`. Mỗi host sẽ được hỏi xác nhận; thêm `-y` để tự duyệt.
-- Nên luôn đặt `--prom-url`: tool sẽ đòi mọi target Prometheus của host phải `up` trước khi enable lại.
+- `--prom-url` mặc định lấy `PROMETHEUS_URL` trong `--wlb-config`, nên gate đòi mọi target Prometheus của host phải `up` tự bật mà không phải khai lại. Gõ tường minh nghĩa là *bắt buộc*: host không có target sẽ dừng cả run, còn URL thừa kế từ config thì chỉ cảnh báo và nhường cho 5 mục kiểm còn lại.
 - Host key SSH: tool theo cấu hình OpenSSH của bạn (`~/.ssh/config`, `/etc/ssh/ssh_config`) và không tự đặt tùy chọn host key nào. `--ssh-strict-host-key` đã bị bỏ từ 1.0.0rc10; hãy xóa nó khỏi lệnh. ssh chạy không tương tác (`BatchMode=yes`), nên với chính sách mặc định của OpenSSH, compute có key chưa nằm trong `known_hosts` hoặc key bị đổi sẽ dừng run với exit 255. Nạp sẵn `known_hosts` bằng key đã xác minh (`ssh-keyscan -t ed25519 compute-03 >> ~/.ssh/known_hosts`, rồi so fingerprint), hoặc đặt chính sách trong `ssh_config` (ví dụ `StrictHostKeyChecking accept-new` dưới `Host compute-*`). Xem [vận hành](operations.vi.md#1-trước-lần-chạy-đầu).
 
 Tham số hay chỉnh:
@@ -359,7 +359,7 @@ Với nhiều aggregate, `--monitor-only` exit theo aggregate nghiêm trọng nh
 | `the 'openstack' CLI … was not found` | Thiếu `python-openstackclient` | Như trên |
 | `… older than the OpenStack 2026.1 baseline …` | Client cũ hơn chuẩn đã kiểm định | Nâng lên theo constraints 2026.1, hoặc tự kiểm lại trên lab |
 | `Not running: state from an earlier version was found in /var/lib/wbalancer-v1 …` | Nâng cấp từ 1.0.0rc8 trở về trước; trạng thái còn nằm ở thư mục `-v1` cũ | Chuyển theo lệnh được in ra ([vận hành](operations.vi.md#2-file-trạng-thái-và-lock)) |
-| `PROMETHEUS_QUERY_URL is required` | Thiếu URL trong config | Thêm URL đầy đủ, kết thúc bằng `/api/v1/query` |
+| `PROMETHEUS_URL is required` | Thiếu URL trong config | Thêm base URL, ví dụ `http://prometheus:9090` (khóa cũ `PROMETHEUS_QUERY_URL` kết thúc bằng `/api/v1/query` vẫn được chấp nhận) |
 | `PROMETHEUS_NODE_JOB is required` | Thiếu tên job | Thêm `PROMETHEUS_NODE_JOB` và `PROMETHEUS_LIBVIRT_JOB` |
 | `Aggregate X skipped: …` / monitor trả 3 | Một host thiếu metric, thiếu label `alias`, hoặc thiếu Placement | Chạy query A, B ở mục 2. Các aggregate khác vẫn được xử lý |
 | `Not running: …` | Đang có `rolling-maint` hoặc một lần balance khác chạy | Bình thường, chờ lượt sau |

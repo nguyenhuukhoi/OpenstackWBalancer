@@ -388,7 +388,8 @@ _SCRAPE_INTERVAL_CACHE = {}
 def get_scrape_interval_seconds(query_url, job):
     """Largest scrape interval of the active targets of ``job`` (seconds).
 
-    Read from /api/v1/targets next to the query endpoint. Returns None when
+    Read from the targets endpoint next to the query one; ``query_url`` may be
+    either spelling (see config.prometheus_base_url). Returns None when
     it cannot be determined; callers then fall back to a configured default.
     Cached per (url, job) for the lifetime of the process.
     """
@@ -396,10 +397,11 @@ def get_scrape_interval_seconds(query_url, job):
     if key in _SCRAPE_INTERVAL_CACHE:
         return _SCRAPE_INTERVAL_CACHE[key]
     from compute_maintenance.application.recovery import parse_promql_duration
-    base = re.sub(r"/api/v1/query/?$", "", str(query_url or "").rstrip("/"))
+    base = _config.prometheus_base_url(query_url)
     interval = None
     try:
-        response = requests.get(base + "/api/v1/targets", params={"state": "active"}, timeout=10)
+        response = requests.get(base + _config.PROMETHEUS_TARGETS_PATH,
+                                params={"state": "active"}, timeout=10)
         response.raise_for_status()
         targets = response.json()["data"]["activeTargets"]
         values = [parse_promql_duration(str(t.get("scrapeInterval") or ""))

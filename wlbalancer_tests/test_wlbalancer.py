@@ -113,7 +113,7 @@ class TestConfiguration:
     def test_missing_prometheus_url_is_rejected(self, monkeypatch, tmp_path):
         monkeypatch.setenv("PROMETHEUS_QUERY_URL", "x")
         monkeypatch.delenv("PROMETHEUS_QUERY_URL")
-        with pytest.raises(wlb.ConfigError, match="PROMETHEUS_QUERY_URL is required"):
+        with pytest.raises(wlb.ConfigError, match="PROMETHEUS_URL is required"):
             wlb.LoadbalancerConfig.load_config(str(tmp_path / "missing.conf"))
 
     @pytest.mark.parametrize("name", ["PLACEMENT_SYNC_TIMEOUT", "MAKE_ROOM_MAX_VM_CPU_PERCENT",
