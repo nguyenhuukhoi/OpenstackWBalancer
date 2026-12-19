@@ -77,4 +77,4 @@ rolling-maint --profile /etc/wbalancer/profiles/my-maintenance/profile.yaml \
 
 Không sửa YAML hoặc script giữa một pending run: identity bao gồm nội dung đã nạp. Giữ nguyên profile/artifact/settings để resume. Muốn thay profile, hoàn tất hoặc reconcile lượt cũ trước. Không xóa checkpoint để ép chạy lại.
 
-Mẫu thực đã có: [drain-reboot](../profiles/drain-reboot.yaml) không maintenance hook; [kernel-update](../profiles/kernel-update.yaml) có approved package plan, reconcile và kiểm tra kernel. Profile package upgrade chưa được kiểm định bằng một lần upgrade thật; chạy thử trên lab trước.
+Mẫu thực đã có: [drain-reboot](../profiles/drain-reboot.yaml) không maintenance hook; [kernel-update](../profiles/kernel-update.yaml) có approved package plan, reconcile và kiểm tra kernel; [security-update](../profile-workspace/security-update/README.vi.md) cài bản vá security tại chỗ và chỉ drain khi bản vá đòi reboot, đây là profile đã được kiểm định bằng một lượt upgrade thật trên compute host của lab. Phần package upgrade của kernel-update chưa được kiểm định như vậy; chạy thử trên lab trước.
