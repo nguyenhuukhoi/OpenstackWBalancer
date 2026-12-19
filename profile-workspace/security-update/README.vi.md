@@ -44,9 +44,17 @@ Bản vá security công bố *sau* khi kế hoạch được chốt không làm
 để dành cho lượt sau.
 
 `security-plan` không tin suông "chỉ security". Ngoài allowlist origin của host, nó hỏi python-apt
-từng gói một xem **đúng bản ứng viên sắp duyệt** được những archive nào cung cấp: phải có ít nhất một
-archive có tên kết thúc bằng `-security`, và mọi origin cung cấp nó đều phải được ký. Gói mà chỉ
-`-updates` có sẽ bị từ chối, thông báo kèm tên archive.
+từng gói một xem **đúng bản sẽ thực sự được cài** đến từ archive nào: archive đó phải có tên kết thúc
+bằng `-security`, mọi pocket cung cấp nó đều phải được ký, và bản đó phải thật sự cao hơn bản đang
+cài. Gói mà không archive `-security` nào có sẽ bị từ chối, thông báo kèm tên archive.
+
+Bản đó **không phải** bản ứng viên (candidate) của apt. `unattended-upgrades` gọi
+`adjust_candidate()`, hàm này hạ candidate xuống bản cao nhất thuộc allowed origin mỗi khi
+`-updates` đã đi trước `-security` -- trạng thái bình thường trong vài ngày sau khi một bản vá ra
+mắt. Đọc candidate của apt sẽ từ chối nhầm những host mà khác biệt duy nhất là độ lệch đó, nên phép
+kiểm duyệt `pkg.versions` (mới nhất trước) và lấy bản đầu tiên mà một archive `-security` cung cấp,
+đúng bằng bản `unattended-upgrades` sẽ cài. Khi hai bản khác nhau, báo cáo kế hoạch nêu rõ:
+`security-pocket version taken over a newer non-security one: systemd=1:255.4-1ubuntu8.19(apt:1:255.4-1ubuntu8.20)`.
 
 ## Điều kiện bắt buộc trên host
 
@@ -120,7 +128,9 @@ một lượt chạy thật sẽ làm gì rồi exit 0. Vậy dry-run không bao
 | `... is true in /etc/apt/apt.conf.d and overrides this profile` | Host ép bật lại việc gỡ gói | Đặt khoá đó về `false`, hoặc bỏ hẳn để override của profile có hiệu lực |
 | `no pending security updates` (rc 3) | Host đã vá rồi | Không phải làm gì |
 | `unattended-upgrades lists X but apt does not upgrade it` | Kế hoạch và apt lệch nhau | Xử lý trạng thái apt bằng tay |
-| `not offered by a trusted security archive: X[...]` | Bản đó chỉ có ở `-updates`, hoặc origin không được ký | Để lại cho cửa sổ update thường; kiểm pin và mirror |
+| `not offered by a trusted security archive: X[archives]` | Không archive `-security` nào có bản nào của X | Để lại cho cửa sổ update thường; kiểm pin và mirror |
+| `not offered by a trusted security archive: X[untrusted:V]` | Pocket `-security` cung cấp V không được ký | Sửa khoá ký của mirror |
+| `not offered by a trusted security archive: X[V not newer than installed W]` | Kế hoạch liệt kê X nhưng bản `-security` của nó không phải nâng cấp | Xem `apt-cache policy X`; kế hoạch và index đang bất nhất |
 | `nothing left to upgrade` ở `maintenance` | Bước cài tại chỗ đã xong kế hoạch | Bình thường, không phải lỗi |
 | Không resume được | Profile, config hoặc timeout đã đổi so với checkpoint | Hoàn tất hoặc reconcile lượt cũ; đừng xóa checkpoint |
 

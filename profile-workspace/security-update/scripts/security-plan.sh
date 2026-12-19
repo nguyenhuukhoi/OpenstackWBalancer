@@ -157,26 +157,59 @@ for pkg in $packages; do
     printf '%s\n' "$simulation" | awk -v p="$pkg" '$1 == "Inst" && $2 == p {found=1} END {exit !found}' || {
         echo "unattended-upgrades lists $pkg but apt does not upgrade it" >&2; exit 1; }
 done
-
 # The allowlist checked above is host configuration: it says which origins
 # unattended-upgrades MAY use, not where these particular versions come from.
-# So prove it per package, from the same metadata apt installs by: the
-# candidate must be offered by an archive whose name ends in -security, and
-# every origin offering it must be signed. A pin, a local mirror or a stale
+# So prove it per package, from the same metadata apt installs by.
+#
+# Judge the version unattended-upgrades will install, which is not apt's own
+# candidate: adjust_candidate() lowers the candidate to the highest version in
+# an allowed origin whenever a newer one sits in -updates, a normal state for
+# a few days after a CVE fix lands. pkg.versions is ordered newest first, so
+# the first version offered by a -security archive is exactly the one that
+# gets installed. Reading apt's candidate instead refused hosts whose only
+# difference was that the two pockets had drifted apart.
+#
+# That version must also be signed everywhere it is offered, and it must
+# really be newer than what is installed. A pin, a local mirror or a stale
 # allowlist then cannot slip an ordinary update into the approved plan.
-nonsecurity_pkgs=$(printf '%s\n' "$packages" | python3 -c '
+origin_check=$(printf '%s\n' "$packages" | python3 -c '
 import sys
 import apt
+
 cache = apt.Cache()
 bad = []
+adjusted = []
 for name in sys.stdin.read().split():
-    candidate = cache[name].candidate
-    archives = {origin.archive for origin in candidate.origins}
-    if (not any(a.endswith("-security") for a in archives)
-            or not all(origin.trusted for origin in candidate.origins)):
-        bad.append(name + "[" + ",".join(sorted(a for a in archives if a)) + "]")
+    pkg = cache[name]
+    chosen = None
+    for ver in pkg.versions:
+        if any((origin.archive or "").endswith("-security") for origin in ver.origins):
+            chosen = ver
+            break
+    if chosen is None:
+        seen = {origin.archive for ver in pkg.versions for origin in ver.origins}
+        seen.discard("now")
+        bad.append(name + "[" + ",".join(sorted(a for a in seen if a)) + "]")
+        continue
+    if pkg.installed is not None and chosen <= pkg.installed:
+        bad.append(name + "[" + chosen.version + " not newer than installed "
+                   + pkg.installed.version + "]")
+        continue
+    # The installed version also carries a pseudo origin with archive "now"
+    # and trusted False; it says nothing about the archive it came from, so
+    # judge trust on the real pockets only.
+    pockets = [origin for origin in chosen.origins
+               if origin.archive and origin.archive != "now"]
+    if not all(origin.trusted for origin in pockets):
+        bad.append(name + "[untrusted:" + chosen.version + "]")
+        continue
+    if pkg.candidate is not None and chosen != pkg.candidate:
+        adjusted.append(name + "=" + chosen.version + "(apt:" + pkg.candidate.version + ")")
 print(" ".join(bad))
+print(" ".join(adjusted))
 ') || { echo 'cannot verify package origins (python3-apt missing?)' >&2; exit 1; }
+nonsecurity_pkgs=$(printf '%s\n' "$origin_check" | sed -n '1p')
+adjusted_pkgs=$(printf '%s\n' "$origin_check" | sed -n '2p')
 if [ -n "$nonsecurity_pkgs" ]; then
     echo "not offered by a trusted security archive: $nonsecurity_pkgs" >&2
     exit 1
@@ -197,6 +230,7 @@ test -z "$alongside" || alongside_count=$(printf '%s\n' "$alongside" | wc -l | t
     echo "upgrade: $(echo $packages)"
     echo "alongside: ${alongside:-(none)}"
     echo "remove: (none; package removal is switched off for this run)"
+    echo "security-pocket version taken over a newer non-security one: ${adjusted_pkgs:-(none)}"
 } >&2
 
 printf '%s\n' "$packages" | sed 's/^/Inst /'

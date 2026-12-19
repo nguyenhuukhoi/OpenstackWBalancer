@@ -44,10 +44,18 @@ A security update published *after* the plan was frozen does not fail the run; i
 left for the next pass.
 
 `security-plan` does not take "security only" on trust. Beyond the host's origin allowlist, it asks
-python-apt, package by package, which archives offer the exact candidate version it is about to
-approve: each one must be offered by an archive whose name ends in `-security`, and every origin
-offering it must be signed. A package that only `-updates` carries is refused, with its archive
-names in the message.
+python-apt, package by package, which archives offer the version that will actually be installed:
+it must be offered by an archive whose name ends in `-security`, every pocket offering it must be
+signed, and it must really be newer than what is installed. A package no `-security` archive
+carries is refused, with its archive names in the message.
+
+That version is not apt's own candidate. `unattended-upgrades` calls `adjust_candidate()`, which
+lowers the candidate to the highest version in an allowed origin whenever `-updates` has moved
+ahead of `-security` -- the normal state for a few days after a fix lands. Judging apt's candidate
+instead refused hosts whose only difference was that drift, so the check walks `pkg.versions`
+(newest first) and takes the first version a `-security` archive offers, which is exactly the one
+`unattended-upgrades` installs. When the two differ, the plan report names it:
+`security-pocket version taken over a newer non-security one: systemd=1:255.4-1ubuntu8.19(apt:1:255.4-1ubuntu8.20)`.
 
 ## Host prerequisites
 
@@ -123,7 +131,9 @@ step — validate on one canary host first.
 | `... is true in /etc/apt/apt.conf.d and overrides this profile` | The host forces package removal back on | Set that key to `false`, or drop it and let the profile's own override apply |
 | `no pending security updates` (rc 3) | Host already patched | Nothing to do |
 | `unattended-upgrades lists X but apt does not upgrade it` | Plan and apt disagree | Resolve apt state by hand |
-| `not offered by a trusted security archive: X[...]` | That version only exists in `-updates`, or an origin is unsigned | Leave it to an ordinary update window; check pins and mirrors |
+| `not offered by a trusted security archive: X[archives]` | No `-security` archive offers any version of X | Leave it to an ordinary update window; check pins and mirrors |
+| `not offered by a trusted security archive: X[untrusted:V]` | The `-security` pocket offering V is unsigned | Fix the mirror's signing key |
+| `not offered by a trusted security archive: X[V not newer than installed W]` | The plan lists X but its `-security` version is not an upgrade | Inspect `apt-cache policy X`; the plan and the index disagree |
 | `nothing left to upgrade` in `maintenance` | In-place install already finished the plan | Expected, not an error |
 | Run will not resume | Profile, config or timeouts changed since the checkpoint | Finish or reconcile the old run; do not delete checkpoints |
 
