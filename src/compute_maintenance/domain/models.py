@@ -92,6 +92,11 @@ class BalanceContext:
     # Drain mode must be able to move every VM off the host under maintenance,
     # so it bypasses the anti-churn cooldown.
     ignore_cooldown: bool = False
+    # A locked VM is movable by an admin: Nova's check_instance_lock raises
+    # only "if instance.locked and not context.is_admin". Drain sets this so
+    # one locked guest cannot keep a host from being emptied; balance leaves
+    # it false and keeps honouring the owner's lock.
+    allow_locked: bool = False
     # Nova status is authoritative even when a VM has no Prometheus series.
     # Drain uses this map to distinguish a deliberately stopped VM from an
     # ACTIVE VM whose metrics are unexpectedly incomplete.

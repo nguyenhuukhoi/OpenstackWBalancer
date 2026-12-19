@@ -215,6 +215,7 @@ class Runner(_maint_stages.StageActions):
 
     def dry_run(self):
         results = []
+        failed = []
         try:
             self.preflight(self.args.hosts)
         except _maint_errors.StepFailed as e:
@@ -233,7 +234,7 @@ class Runner(_maint_stages.StageActions):
                 _maint_settings.log.info("== %s: pre_drain hooks (read-only check of the profile)", host)
                 self.run_hooks("pre_drain", node)
                 self.refuse_error_vms(host)
-                self.refuse_locked_vms(host)
+                self.report_locked_vms(host)
                 drain_summary = self.drain_dry_run(node)
                 needed, why = self.reboot_needed(node)
                 _maint_settings.log.info("  %s: would reboot=%s (%s)", host, needed, why)
@@ -247,10 +248,20 @@ class Runner(_maint_stages.StageActions):
             except _maint_errors.SkipHost as e:
                 _maint_settings.log.info("  SKIP %s: %s", host, e)
                 results.append({"host": host, "status": "SKIPPED", "detail": str(e)})
-            except _maint_errors.StepFailed as e:
-                results.append({"host": host, "status": "FAILED", "detail": str(e).splitlines()[0]})
-                self.log_dry_run_summary(results, str(e).splitlines()[0])
-                raise
+            except (_maint_errors.StepFailed, _maint_checkpoint.StateError) as e:
+                # A dry-run changes nothing, so one unusable host is no reason
+                # to leave the rest of the aggregate unevaluated: record it and
+                # carry on, then fail at the end with every host accounted for.
+                detail = str(e).splitlines()[0]
+                _maint_settings.log.info("  FAILED %s: %s", host, detail)
+                results.append({"host": host, "status": "FAILED", "detail": detail})
+                failed.append(host)
+        if failed:
+            first = next(r["detail"] for r in results if r["status"] == "FAILED")
+            self.log_dry_run_summary(results, first)
+            raise _maint_errors.StepFailed(
+                "{} of {} host(s) failed the dry-run ({}); the first reason was: {}".format(
+                    len(failed), len(self.args.hosts), ", ".join(failed), first))
         self.log_dry_run_summary(results)
         _maint_settings.log.info("DRY-RUN OK (each host evaluated independently against the current state)")
 

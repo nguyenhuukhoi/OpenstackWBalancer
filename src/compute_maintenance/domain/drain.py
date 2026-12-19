@@ -36,6 +36,7 @@ def build_drain_context(state, enforce_server_groups=True):
         dest_reject_stats={},
         skip_stats={},
         ignore_cooldown=True,
+        allow_locked=True,
         vm_status_map=dict(state.vm_status_map or {}),
         search_budget=(state.planner_candidate_budget
                        if state.planner_candidate_budget is not None else 100000),
@@ -57,10 +58,11 @@ def classify_drain_vm(ctx, vm_id):
         return None, "incomplete_metadata"
     if not details.get("metrics_complete", False):
         return None, "incomplete_metrics"
-    # Locked VMs and VMs with a running Nova task cannot be live-migrated now.
-    # Reporting them here keeps the dry-run honest instead of letting the real
-    # drain stop half way at executor revalidation.
-    blocked = _planning_balance.vm_planning_block_reason(details)
+    # A VM with a running Nova task cannot be live-migrated now; reporting it
+    # here keeps the dry-run honest instead of letting the real drain stop half
+    # way at executor revalidation. A lock is not such an obstacle: an admin
+    # moves a locked VM, and a drain must empty the host.
+    blocked = _planning_balance.vm_planning_block_reason(details, allow_locked=True)
     if blocked:
         return None, blocked
     return details, None

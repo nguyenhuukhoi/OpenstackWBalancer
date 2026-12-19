@@ -251,7 +251,10 @@ DRAIN_TRANSIENT_UNMOVABLE_REASONS = (
 
 # Reasons a VM can never be planned automatically. Balance skips such VMs;
 # drain reports them as unmovable so the operator moves them by hand.
-#   locked               - Nova refuses admin actions while a VM is locked.
+#   locked               - the owner asked for the VM to be left alone. Nova
+#                          enforces that against non-admins only, so this is an
+#                          intent balance respects, not a technical obstacle:
+#                          a drain moves a locked VM anyway.
 #   unsupported_resources - pinned CPU (PCPU), PCI/vGPU or custom resources that
 #                          this planner does not model in Placement.
 VM_UNSUPPORTED_EXTRA_SPEC_PREFIXES = ("pci_passthrough:", "resources:")

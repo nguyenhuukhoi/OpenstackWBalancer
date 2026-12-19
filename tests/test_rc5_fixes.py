@@ -322,15 +322,27 @@ class TestLockedAndBusyVms:
         assert balance.vm_candidate_details(c, "ok") is not None
         assert c.skip_stats == {"locked": 1, "task_in_progress": 1}
 
-    def test_drain_reports_locked_vm_as_unmovable_and_busy_as_transient(self):
+    def test_drain_moves_a_locked_vm_and_reports_busy_as_transient(self):
+        # Nova's check_instance_lock raises only "if instance.locked and not
+        # context.is_admin", and this tool runs as admin: a locked VM does
+        # live-migrate (measured on 2026.1). Balance still honours the lock as
+        # the owner's intent, but a drain has to empty the host, so the lock is
+        # no longer a reason to call the VM unmovable.
         vms = {"locked": vm(locked=True), "busy": vm(task_state="rebuilding"), "pinned": vm(
             unsupported_resources="hw:cpu_policy=dedicated")}
         c = ctx(["a", "b"], {"a": 30, "b": 20}, {"a": 30, "b": 20}, vms,
                 {"locked": "a", "busy": "a", "pinned": "a"}, drain_mode=True)
         reasons = {vm_id: drain.classify_drain_vm(c, vm_id)[1] for vm_id in vms}
-        assert reasons == {"locked": "locked", "busy": "task_in_progress", "pinned": "unsupported_resources"}
+        assert reasons == {"locked": None, "busy": "task_in_progress", "pinned": "unsupported_resources"}
+        assert drain.classify_drain_vm(c, "locked")[0] is not None
         assert "task_in_progress" in C.DRAIN_TRANSIENT_UNMOVABLE_REASONS
         assert "locked" not in C.DRAIN_TRANSIENT_UNMOVABLE_REASONS
+
+    def test_balance_still_skips_a_locked_vm_that_drain_would_move(self):
+        vms = {"locked": vm(locked=True)}
+        shared = (["a", "b"], {"a": 60, "b": 20}, {"a": 60, "b": 20}, vms, {"locked": "a"})
+        assert balance.vm_candidate_details(ctx(*shared), "locked") is None
+        assert drain.classify_drain_vm(ctx(*shared, drain_mode=True), "locked")[0] is not None
 
 
 # ================================================================ PL1
@@ -636,13 +648,18 @@ def _stage(tmp_path, servers, locked, reboot="always"):
     return runner, state, calls
 
 
-def test_PL2_rolling_maint_refuses_locked_running_vm_before_disable(tmp_path):
-    from compute_maintenance.domain.maintenance_errors import StepFailed
+def test_PL2_rolling_maint_reports_locked_running_vm_and_still_disables(tmp_path, caplog):
+    # It used to refuse here, on the premise that Nova will not move a locked
+    # VM. It does for an admin, so one locked guest no longer keeps a host from
+    # being serviced; the operator is told, and the drain proceeds.
     locked = [{"ID": "db-1", "Name": "db", "Status": "ACTIVE"}]
     runner, state, calls = _stage(tmp_path, locked, locked)
-    with pytest.raises(StepFailed, match="locked running VM"):
+    runner.require_owned = lambda *a: None
+    with caplog.at_level("WARNING"):
         runner.disable(NS(name="h1"), state)
-    assert calls == [] and "disabled_reason" not in state.data
+    assert calls and calls[0][1][1] is False          # the host was disabled
+    assert state.data["disabled_reason"] == "rolling-maint v1:tok"
+    assert "1 locked running VM(s)" in caplog.text and "db (db-1)" in caplog.text
 
 
 def test_PL2_locked_but_stopped_vm_does_not_block(tmp_path):
@@ -992,3 +1009,49 @@ def test_cpu_of_a_vm_without_metrics_comes_from_before_its_migration(monkeypatch
                                  cpu_window=60.0, now=1000.0)
     # 4 vCPU x 12.5% = 0.5 core of 48, (1 - 5/60) left
     assert cpu["d"] == pytest.approx(10.0 + 0.5 / 48 * 100 * (1 - 5 / 60))
+
+
+# ============================= dry-run keeps evaluating the rest of the fleet
+def _dry_run_runner(hosts, broken):
+    """A Runner with just enough wired up to exercise dry_run()'s loop."""
+    from compute_maintenance.application.maintenance import Runner
+    from compute_maintenance.domain.maintenance_errors import StepFailed
+    from compute_maintenance.profiles.schema import validate_profile
+    runner = object.__new__(Runner)
+    runner.profile = validate_profile({"name": "t", "reboot": "if_required",
+                                       "reboot_required_cmd": "true"})
+    runner.args = NS(hosts=list(hosts))
+    runner.node_factory = lambda h: NS(name=h, boot_id=lambda: "boot-" + h)
+    runner.preflight = lambda _hosts: None
+    runner.auto_resume_stage = lambda _h: None
+    runner.refuse_error_vms = lambda _h: None
+    runner.report_locked_vms = lambda _h: None
+    runner.reboot_needed = lambda _n: (True, "reboot_required_cmd rc=0")
+    runner.drain_dry_run = lambda node: (_ for _ in ()).throw(
+        StepFailed(broken[node.name])) if node.name in broken else {"moves": 1, "left": 0}
+
+    def run_hooks(_stage, node):
+        if node.name in broken:
+            raise StepFailed(broken[node.name])
+    runner.run_hooks = run_hooks
+    return runner
+
+
+def test_one_unusable_host_no_longer_hides_the_rest_of_the_aggregate(caplog):
+    from compute_maintenance.domain.maintenance_errors import StepFailed
+    runner = _dry_run_runner(["h1", "h2", "h3"], {"h2": "h2 holds a locked VM"})
+    with caplog.at_level("INFO"):
+        with pytest.raises(StepFailed, match="1 of 3 host"):
+            runner.dry_run()
+    # h3 is evaluated even though h2 failed before it, and the summary shows all three
+    assert "READY" in caplog.text
+    assert caplog.text.count("READY") >= 2
+    assert "h2 holds a locked VM" in caplog.text
+    assert "FAILED h2" in caplog.text
+
+
+def test_dry_run_still_reports_ok_when_every_host_is_usable(caplog):
+    runner = _dry_run_runner(["h1", "h2"], {})
+    with caplog.at_level("INFO"):
+        runner.dry_run()
+    assert "DRY-RUN OK" in caplog.text

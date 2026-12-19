@@ -87,9 +87,12 @@ def vm_candidate_details(ctx, vm_id, now=None, record=True):
             record_skip(ctx, "incomplete_metrics")
         return None
 
-    # Nova refuses live migration of a locked VM and of a VM with a running
-    # task; planning them only produces a move the executor must reject.
-    blocked = vm_planning_block_reason(details)
+    # A running Nova task makes a move impossible now. A lock does not: Nova
+    # only enforces it against non-admins, and this tool runs as admin. Balance
+    # mode honours it anyway, because a lock states that the owner does not
+    # want the VM moved and nothing forces an opportunistic move; a drain has
+    # to empty the host, so it sets allow_locked.
+    blocked = vm_planning_block_reason(details, allow_locked=ctx.allow_locked)
     if blocked:
         if record:
             record_skip(ctx, blocked)
@@ -98,9 +101,9 @@ def vm_candidate_details(ctx, vm_id, now=None, record=True):
     return details
 
 
-def vm_planning_block_reason(details):
+def vm_planning_block_reason(details, allow_locked=False):
     """Why Nova/the planner cannot move this VM now, else None."""
-    if details.get("locked"):
+    if details.get("locked") and not allow_locked:
         return "locked"
     if details.get("task_state"):
         return "task_in_progress"

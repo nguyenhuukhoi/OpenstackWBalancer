@@ -515,6 +515,7 @@ def validate_migration_step(
     prevent_new_hotspot=True,
     enforce_soft_groups=False,
     soft_aa_heal=False,
+    allow_locked=False,
 ):
     """Revalidate an exact planned step against fresh Nova + Placement state.
 
@@ -546,7 +547,9 @@ def validate_migration_step(
     task = _models.get_resource_field(server, "task_state", "OS-EXT-STS:task_state")
     if task not in (None, "", "None"):
         return False, f"VM has an active task ({task})"
-    if _models.get_resource_field(server, "is_locked", "locked") not in (None, False, "False", "false"):
+    if (not allow_locked
+            and _models.get_resource_field(server, "is_locked", "locked")
+            not in (None, False, "False", "false")):
         return False, "VM is locked"
 
     current_host = get_server_current_host(server)
@@ -859,6 +862,7 @@ def execute_migration_step(
         prevent_new_hotspot=prevent_new_hotspot,
         enforce_soft_groups=enforce_server_groups and plan.plan_type != _config.DRAIN_PLAN_TYPE,
         soft_aa_heal=plan.plan_type == _config.SOFT_AA_HEAL_PLAN_TYPE,
+        allow_locked=plan.plan_type == _config.DRAIN_PLAN_TYPE,
     )
     if not ok:
         record_rejected_move(cfg, state, step, plan, step_index, why)

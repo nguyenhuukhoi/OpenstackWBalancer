@@ -184,7 +184,7 @@ class StageActions:
         if svc.get("Status") != "enabled":
             raise _maint_errors.StepFailed("unknown Nova service status")
         self.refuse_error_vms(node.name)
-        self.refuse_locked_vms(node.name)
+        self.report_locked_vms(node.name)
         reason = "rolling-maint v1:" + state.data["run_id"]
         state.save(disabled_reason=reason)  # intent must survive an RPC/process crash
         self.cloud.set_nova_enabled(node.name, False, reason)
@@ -220,9 +220,13 @@ class StageActions:
         raise _maint_errors.StepFailed("{} holds {} VM(s) in ERROR that wbalancer will not move; host NOT disabled:\n{}".format(
             host, len(errors), "\n".join(lines)))
 
-    def refuse_locked_vms(self, host):
-        """A locked ACTIVE VM cannot be live-migrated, so the drain would stop
-        half way with the host already disabled. Stop BEFORE disabling."""
+    def report_locked_vms(self, host):
+        """A locked VM used to stop a drain before it started, on the premise
+        that Nova will not move it. Nova's check_instance_lock raises only
+        "if instance.locked and not context.is_admin", and this tool runs as
+        admin: a locked ACTIVE VM live-migrates normally (measured on 2026.1).
+        So the lock is reported, not enforced - a drain has to empty the host,
+        and refusing one would have left the other hosts unserviced."""
         candidates = [s for s in self.cloud.locked_servers_on(host)
                       if self.server_status(s) == "ACTIVE"]
         # The list filter is only a hint (some clients ignore it); confirm
@@ -230,13 +234,10 @@ class StageActions:
         locked = [s for s in candidates if self.cloud.server_locked(s.get("ID"))]
         if not locked:
             return
-        lines = []
-        for s in locked:
-            lines.append("  - {} ({}) ACTIVE, locked".format(s.get("Name"), s.get("ID")))
-            lines.append("      -> ask the owner to unlock it, or as admin: openstack server unlock {} "
-                         "(then re-run)".format(s.get("ID")))
-        raise _maint_errors.StepFailed("{} holds {} locked running VM(s) that cannot be live-migrated; "
-                                       "host NOT disabled:\n{}".format(host, len(locked), "\n".join(lines)))
+        _maint_settings.log.warning(
+            "  %s holds %d locked running VM(s); they will be migrated anyway, because a lock "
+            "binds the owner and not an admin: %s",
+            host, len(locked), ", ".join("{} ({})".format(s.get("Name"), s.get("ID")) for s in locked))
 
     def refuse_running_left(self, host, left_servers):
         """Never reboot a host under a RUNNING guest. wbalancer leaves an
