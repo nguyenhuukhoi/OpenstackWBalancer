@@ -58,7 +58,10 @@ Ngoài trường hợp đó, hook từ chối host trừ khi đủ cả:
 1. Có `/usr/bin/unattended-upgrade`.
 2. `Unattended-Upgrade::Allowed-Origins` (hoặc `Origins-Pattern`) không chứa pocket `-updates`,
    `-proposed`, `-backports`. Pocket release trần như `Ubuntu:noble` thì được.
-3. Metadata apt không cũ quá 24 h (`/var/lib/apt/periodic/update-success-stamp`).
+3. Index apt làm mới được. Hook tự chạy `apt-get update` khi
+   `/var/lib/apt/periodic/update-success-stamp` không có hoặc cũ quá 24 h, nên rollout không cần làm mới
+   tay trên từng host; sau đó nó vẫn từ chối host nếu stamp không nhúch nhích, hoặc nếu apt báo có
+   source không tải được.
 4. `dpkg --audit` rỗng và không process nào giữ lock apt/dpkg.
 
 File `/etc/apt/apt.conf.d/50unattended-upgrades` mặc định của Ubuntu đã thoả điểm 2 sẵn: nó cho phép
@@ -103,7 +106,9 @@ một lượt chạy thật sẽ làm gì rồi exit 0. Vậy dry-run không bao
 
 | Thông báo | Nghĩa là gì | Cách sửa |
 | --- | --- | --- |
-| `apt metadata older than 24h` | Index cũ; gặp 404 giữa lúc upgrade còn tệ hơn | `apt-get update` trên host |
+| `apt index is Ns old; refreshing` | Bình thường: hook đang tự làm mới index | Không phải làm gì |
+| `apt could not fetch every source` | apt trả rc=0 dù một source hỏng, nên index làm mới nửa vời bị bắt ở đây | Sửa hoặc bỏ source đó rồi chạy lại |
+| `15update-stamp is missing` | `apt-get update` chạy được nhưng không ghi stamp nên không chứng minh được độ mới | Khôi phục `/etc/apt/apt.conf.d/15update-stamp` (đi kèm `unattended-upgrades`) |
 | `allowed origins include a non-security pocket` | Drop-in sẽ kéo cả `-updates` | Thu hẹp `Allowed-Origins` |
 | `... is true in /etc/apt/apt.conf.d and overrides this profile` | Host ép bật lại việc gỡ gói | Đặt khoá đó về `false`, hoặc bỏ hẳn để override của profile có hiệu lực |
 | `no pending security updates` (rc 3) | Host đã vá rồi | Không phải làm gì |

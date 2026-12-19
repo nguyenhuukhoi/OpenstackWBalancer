@@ -60,7 +60,10 @@ from that, it refuses the host unless all of these hold:
 1. `/usr/bin/unattended-upgrade` exists.
 2. `Unattended-Upgrade::Allowed-Origins` (or `Origins-Pattern`) contains no `-updates`,
    `-proposed` or `-backports` pocket. A bare release pocket such as `Ubuntu:noble` is fine.
-3. apt metadata is at most 24 h old (`/var/lib/apt/periodic/update-success-stamp`).
+3. The apt index can be refreshed. The hook runs `apt-get update` itself when
+   `/var/lib/apt/periodic/update-success-stamp` is missing or over 24 h old, so a rollout needs no
+   manual refresh per host; it then refuses the host if the stamp still did not move, or if apt
+   reported a source it could not fetch.
 4. `dpkg --audit` is empty and no process holds the apt/dpkg locks.
 
 Ubuntu's own `/etc/apt/apt.conf.d/50unattended-upgrades` already satisfies point 2: it allows the
@@ -106,7 +109,9 @@ step — validate on one canary host first.
 
 | Message | Meaning | Fix |
 | --- | --- | --- |
-| `apt metadata older than 24h` | Stale index; a 404 mid-upgrade would be worse | `apt-get update` on the host |
+| `apt index is Ns old; refreshing` | Normal: the hook is refreshing the index itself | Nothing |
+| `apt could not fetch every source` | apt exits 0 on a failed source, so a partly refreshed index is caught here | Fix or remove that source, then re-run |
+| `15update-stamp is missing` | `apt-get update` worked but wrote no stamp, so freshness cannot be proven | Restore `/etc/apt/apt.conf.d/15update-stamp` (ships with `unattended-upgrades`) |
 | `allowed origins include a non-security pocket` | The drop-in would pull `-updates` | Narrow `Allowed-Origins` |
 | `... is true in /etc/apt/apt.conf.d and overrides this profile` | The host forces package removal back on | Set that key to `false`, or drop it and let the profile's own override apply |
 | `no pending security updates` (rc 3) | Host already patched | Nothing to do |

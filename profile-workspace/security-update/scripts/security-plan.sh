@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 # Decides whether this host has security updates to install and records the
-# approved package plan. Refresh apt metadata separately (apt-get update)
-# before starting the run; this hook only checks its age.
+# approved package plan. Refreshes the apt index itself when it is too old,
+# so a rollout does not need a manual apt-get update on every host first.
 #
 # Not installing, but not free of side effects: "unattended-upgrade --dry-run"
 # downloads the .deb files it would install into /var/cache/apt/archives. It
@@ -34,11 +34,6 @@ export APT_CONFIG
 command -v unattended-upgrade >/dev/null 2>&1 || {
     echo 'unattended-upgrade is not installed; cannot prove a security-only upgrade' >&2; exit 1; }
 
-stamp=/var/lib/apt/periodic/update-success-stamp
-test -f "$stamp" || { echo 'apt metadata freshness unknown; run apt-get update first' >&2; exit 1; }
-age=$(( $(date +%s) - $(stat -c %Y "$stamp") ))
-test "$age" -ge 0 && test "$age" -le 86400 || { echo 'apt metadata older than 24h; refresh first' >&2; exit 1; }
-
 audit=$(dpkg --audit) || { echo 'dpkg --audit failed' >&2; exit 1; }
 test -z "$audit" || { printf '%s\n' "$audit" >&2; echo 'dpkg is inconsistent; fix before upgrading' >&2; exit 1; }
 
@@ -48,6 +43,50 @@ for lock in /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock /var/cache/apt/a
     test ! -e "$lock" && continue
     if fuser "$lock" >/dev/null 2>&1; then echo "another process holds $lock" >&2; exit 1; fi
 done
+
+# A stale index is how an upgrade ends in a 404 halfway through: the versions
+# it planned have already been superseded on the mirror. Refresh once here,
+# after the lock check above has established that no apt-daily run is in
+# flight, rather than leave an operator to do it on every host of the
+# aggregate by hand. The age check stays as the arbiter: a refresh that does
+# not actually move the stamp still refuses the host.
+stamp=/var/lib/apt/periodic/update-success-stamp
+stamp_age() {
+    if [ -f "$stamp" ]; then echo $(( $(date +%s) - $(stat -c %Y "$stamp") )); else echo -1; fi
+}
+age=$(stamp_age)
+if [ "$age" -lt 0 ] || [ "$age" -gt 86400 ]; then
+    if [ "$age" -lt 0 ]; then
+        echo 'apt index freshness unknown; refreshing' >&2
+    else
+        echo "apt index is ${age}s old; refreshing" >&2
+    fi
+    refresh_log=$(apt-get update 2>&1) || {
+        printf '%s\n' "$refresh_log" | tail -5 >&2
+        echo 'apt-get update failed; refusing to plan an upgrade on a stale index' >&2
+        exit 1
+    }
+    # apt exits 0 even when a source could not be fetched: it only prints a
+    # warning and keeps that source's old lists. For this profile that is not
+    # good enough, because the half-refreshed source may be the security
+    # archive, and the plan would then silently miss its updates.
+    unfetched=$(printf '%s\n' "$refresh_log" | grep -E '^(E|W): .*(Failed to fetch|Could not resolve)' || true)
+    if [ -n "$unfetched" ]; then
+        printf '%s\n' "$unfetched" | tail -5 >&2
+        echo 'apt could not fetch every source; the index is only partly refreshed' >&2
+        exit 1
+    fi
+    age=$(stamp_age)
+    if [ "$age" -lt 0 ]; then
+        echo "apt-get update succeeded but $stamp was not written: /etc/apt/apt.conf.d/15update-stamp is missing, so index freshness cannot be proven" >&2
+        exit 1
+    fi
+    if [ "$age" -gt 86400 ]; then
+        echo "apt index still ${age}s old after a refresh; check the clock and the apt sources" >&2
+        exit 1
+    fi
+    echo "apt index refreshed (${age}s old)" >&2
+fi
 
 conf=$(apt-config dump) || { echo 'apt-config dump failed' >&2; exit 1; }
 dump_value() { printf '%s\n' "$conf" | awk -v k="$1" '$1 == k {print tolower($2)}' | tr -d '";'; }
