@@ -1,0 +1,51 @@
+schema_version: 1
+name: security-update
+description: Install the pending security updates in place while the host keeps serving, and spend a drain plus reboot only when the patch actually requires one
+reboot: if_required
+reboot_required_cmd: |-
+  test -f /var/run/reboot-required && exit 0
+  newest=$(find /boot -maxdepth 1 -name 'vmlinuz-*' -printf '%f\n' | sed 's/^vmlinuz-//' | sort -V | tail -1)
+  test -n "$newest" || exit 2
+  test "$newest" != "$(uname -r)"
+settings:
+  boot_timeout: 3600
+  health_timeout: 1200
+  settle: 150
+hooks:
+  pre_drain:
+    - id: security-plan
+      name: Approve the pending security updates (read-only)
+      script: scripts/security-plan.sh
+      capture: package_plan
+      timeout: 1800
+      idempotency: idempotent
+    - id: security-inplace
+      name: Install in place, then decide whether a drain and reboot are needed
+      script: scripts/security-inplace.sh
+      check: scripts/check-security-result.sh
+      timeout: 3600
+      idempotency: reconcile
+  maintenance:
+    - id: security-upgrade
+      name: Install whatever the in-place step deliberately left for a drained host
+      script: scripts/security-upgrade.sh
+      check: scripts/check-security-result.sh
+      timeout: 3600
+      idempotency: reconcile
+    - id: kernel-target
+      name: Record the kernel the host must boot into
+      script: scripts/kernel-target.sh
+      capture: expected_kernel
+      timeout: 120
+      idempotency: idempotent
+  post_boot:
+    - id: verify-expected-kernel
+      name: Verify the host booted the recorded kernel
+      script: scripts/kernel-verify.sh
+      timeout: 120
+      idempotency: idempotent
+    - id: verify-security-done
+      name: Verify no approved security update is still pending
+      script: scripts/verify-security-done.sh
+      timeout: 1800
+      idempotency: idempotent

@@ -1,0 +1,69 @@
+#!/bin/sh
+set -eu
+# Install the approved security updates WITHOUT draining, while the host is
+# still enabled and running its guests, then decide whether a drain and reboot
+# are needed at all. Same split as kured: the packages go on in place, the
+# drain is spent only on the reboot.
+#
+# rc 0 = go on: disable, drain and reboot this host
+#        (either because the patch now asks for a reboot, or because the plan
+#         touches the container/virt stack and must be installed drained)
+# rc 3 = done in place, no reboot needed: skip this host entirely
+# rc 1 = refuse
+#
+# Safe here because on a Kolla host qemu, libvirt, openvswitch and ovn run in
+# containers, not as host packages: upgrading host userland does not touch a
+# running guest. The exception is the stack below, whose restart WOULD disturb
+# guests or the data plane - that is handed to the drained maintenance stage.
+# No captured plan means "rolling-maint --dry-run": it runs pre_drain hooks but
+# keeps no state, so nothing was captured. Install nothing in that case, report
+# what a real run would do, and let the runner print its own reboot decision.
+if [ -z "${WLB_PACKAGE_PLAN:-}" ]; then
+    echo "no captured package plan: dry-run, nothing installed"
+    if [ -f /var/run/reboot-required ]; then
+        echo "a real run would install in place, then drain and reboot (reboot-required is set)"
+    else
+        newest=$(find /boot -maxdepth 1 -name 'vmlinuz-*' -printf '%f\n' | sed 's/^vmlinuz-//' | sort -V | tail -1)
+        if [ -n "$newest" ] && [ "$newest" != "$(uname -r)" ]; then
+            echo "a real run would install in place, then drain and reboot (kernel $newest installed, running $(uname -r))"
+        else
+            echo "a real run would install in place and skip the drain, unless the patch sets reboot-required"
+        fi
+    fi
+    exit 0
+fi
+approved=$(printf '%s\n' "$WLB_PACKAGE_PLAN" | awk '$1 == "Inst" {print $2}' | sort -u)
+test -n "$approved" || { echo 'approved plan lists no package' >&2; exit 1; }
+
+risky=$(printf '%s\n' "$approved" | grep -E '^(docker|containerd|runc|qemu|libvirt|openvswitch|ovn|ceph|librados|librbd|libvirt-daemon)' || true)
+if [ -n "$risky" ]; then
+    echo "plan touches the container/virt stack ($(echo $risky)); installing it on a drained host instead"
+    exit 0
+fi
+
+audit=$(dpkg --audit) || exit 1
+test -z "$audit" || { printf '%s\n' "$audit" >&2; exit 1; }
+
+echo "installing in place on the still-enabled host: $(echo $approved)"
+DEBIAN_FRONTEND=noninteractive unattended-upgrade -v
+
+left=$(unattended-upgrade --dry-run -v | sed -n 's/^Packages that will be upgraded: *//p' | tr ' ' '\n' | sed '/^$/d' | sort -u)
+unfinished=$(printf '%s\n' "$left" | grep -xF "$approved" || true)
+if [ -n "$unfinished" ]; then
+    echo "still pending after the in-place upgrade: $(echo $unfinished)" >&2
+    exit 1
+fi
+
+if [ -f /var/run/reboot-required ]; then
+    echo 'reboot-required is set: continuing to drain and reboot'
+    exit 0
+fi
+newest=$(find /boot -maxdepth 1 -name 'vmlinuz-*' -printf '%f\n' | sed 's/^vmlinuz-//' | sort -V | tail -1)
+test -n "$newest" || { echo 'no installed kernel found' >&2; exit 1; }
+if [ "$newest" != "$(uname -r)" ]; then
+    echo "newer kernel $newest installed (running $(uname -r)): continuing to drain and reboot"
+    exit 0
+fi
+
+echo 'security updates installed in place; no reboot required, host keeps serving'
+exit 3
