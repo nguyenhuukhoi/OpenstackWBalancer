@@ -50,7 +50,10 @@ if [ -z "${WLB_PACKAGE_PLAN:-}" ]; then
     exit 0
 fi
 approved=$(printf '%s\n' "$WLB_PACKAGE_PLAN" | awk '$1 == "Inst" {print $2}' | sort -u)
-test -n "$approved" || { echo 'approved plan lists no package' >&2; exit 1; }
+if [ -z "$approved" ]; then
+    echo 'reboot-only plan: nothing to install, the drain is spent on the reboot alone'
+    exit 0
+fi
 
 risky=$(printf '%s\n' "$approved" | grep -E '^(docker|containerd|runc|qemu|libvirt|openvswitch|ovn|ceph|librados|librbd|libvirt-daemon)' || true)
 if [ -n "$risky" ]; then

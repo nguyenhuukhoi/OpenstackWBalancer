@@ -29,7 +29,9 @@ audit=$(dpkg --audit) || exit 1
 test -z "$audit" || exit 1
 : "${WLB_PACKAGE_PLAN:?approved package plan missing}"
 approved=$(printf '%s\n' "$WLB_PACKAGE_PLAN" | awk '$1 == "Inst" {print $2}' | sort -u)
-test -n "$approved" || exit 1
+# Reboot-only plan: there was nothing to install, so dpkg being consistent
+# (checked above) is the whole of the contract.
+test -n "$approved" || exit 0
 plan=$(unattended-upgrade --dry-run -v) || exit 1
 pending=$(printf '%s\n' "$plan" | sed -n 's/^Packages that will be upgraded: *//p' | tr ' ' '\n' | sed '/^$/d' | sort -u)
 test -n "$pending" || exit 0

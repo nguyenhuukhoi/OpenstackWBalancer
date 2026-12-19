@@ -13,7 +13,8 @@ chạy `apt-get dist-upgrade` và không tự duyệt một danh sách gói nào
 
 | Kết cục | Runner làm gì | Quyết định ở đâu |
 | --- | --- | --- |
-| Không có gì chờ vá | `SKIPPED`, không dời instance | `security-plan` exit 3 |
+| Không có gì chờ vá, không nợ reboot | `SKIPPED`, không dời instance | `security-plan` exit 3 |
+| Không có gì chờ vá nhưng đang nợ reboot | Drain và reboot, không cài gì | `security-plan` exit 0 với kế hoạch rỗng |
 | Vá tại chỗ, không cần reboot | Cài khi host còn enabled, rồi `SKIPPED` | `security-inplace` exit 3 |
 | Cần reboot | Disable → drain → `maintenance` → reboot → health → restore | `security-inplace` exit 0 |
 
@@ -32,6 +33,12 @@ nằm trong container nên trường hợp này hiếm khi xảy ra với gói c
 | `maintenance` | `kernel-target` | `capture: expected_kernel` |
 | `post_boot` | `verify-expected-kernel` | Kernel đang chạy phải trùng kernel đã ghi |
 | `post_boot` | `verify-security-done` | Không gói **đã duyệt** nào còn pending |
+
+Món nợ reboot quan trọng ngang món nợ gói. Trên host nguyên bản, `unattended-upgrades` tự chạy theo
+timer của nó, nên đến sáng compute thường không còn gì để cài nhưng lại còn `/var/run/reboot-required`
+chưa ai xử lý: bản vá đã cài nhưng không chạy ở đâu cả. Vì vậy `security-plan` duyệt một kế hoạch rỗng
+cho host đó thay vì bỏ qua nó; các hook cài đặt không làm gì, và lượt drain chỉ dành cho reboot — đúng
+cách kured làm.
 
 Bản vá security công bố *sau* khi kế hoạch được chốt không làm fail lượt chạy; nó chỉ được in ra và
 để dành cho lượt sau.

@@ -118,7 +118,28 @@ done
 
 plan=$(unattended-upgrade --dry-run -v) || { printf '%s\n' "$plan" >&2; exit 1; }
 packages=$(printf '%s\n' "$plan" | sed -n 's/^Packages that will be upgraded: *//p' | tr ' ' '\n' | sed '/^$/d' | sort -u)
+# A host with nothing left to install can still be waiting for the reboot an
+# earlier install asked for: the apt timer patches overnight on its own and
+# sets /var/run/reboot-required, and skipping such a host would leave that
+# patch installed but running nowhere. The same test as the profile's
+# reboot_required_cmd, so plan and runner cannot disagree.
+reboot_pending() {
+    test -f /var/run/reboot-required && return 0
+    booted=$(find /boot -maxdepth 1 -name 'vmlinuz-*' -printf '%f\n' | sed 's/^vmlinuz-//' | sort -V | tail -1)
+    test -n "$booted" || return 1
+    test "$booted" != "$(uname -r)"
+}
 if [ -z "$packages" ]; then
+    if reboot_pending; then
+        {
+            echo 'no security update is pending, but a reboot is'
+            echo 'plan: 0 to upgrade, 0 installed alongside, 0 to remove (reboot only)'
+        } >&2
+        # Non-empty on purpose: the runner refuses to capture an empty result,
+        # and the later hooks read an empty package list as "reboot only".
+        echo 'Reboot pending'
+        exit 0
+    fi
     echo 'no pending security updates' >&2
     exit 3
 fi

@@ -13,7 +13,8 @@ never runs `apt-get dist-upgrade` and never approves a package list of its own.
 
 | Outcome | What the runner does | Where it is decided |
 | --- | --- | --- |
-| Nothing pending | `SKIPPED`, no instance moves | `security-plan` exits 3 |
+| Nothing pending, no reboot owed | `SKIPPED`, no instance moves | `security-plan` exits 3 |
+| Nothing pending, but a reboot is owed | Drain and reboot, installing nothing | `security-plan` exits 0 with an empty plan |
 | Patched in place, no reboot needed | Packages installed while the host is still enabled, then `SKIPPED` | `security-inplace` exits 3 |
 | Reboot required | Disable → drain → `maintenance` → reboot → health → restore | `security-inplace` exits 0 |
 
@@ -32,6 +33,12 @@ the risk. On Kolla those daemons live inside containers, so this rarely fires fo
 | `maintenance` | `kernel-target` | `capture: expected_kernel` |
 | `post_boot` | `verify-expected-kernel` | The running kernel must equal the recorded one |
 | `post_boot` | `verify-security-done` | No **approved** update may still be pending |
+
+The reboot a host is owed matters as much as the packages it is owed. `unattended-upgrades` runs
+from its own timer on a stock host, so by morning a compute node often has nothing left to install
+and a `/var/run/reboot-required` that no one has honoured: the patch is installed but running
+nowhere. `security-plan` therefore approves an empty plan for such a host instead of skipping it,
+the install hooks do nothing, and the drain is spent on the reboot alone, exactly as kured would.
 
 A security update published *after* the plan was frozen does not fail the run; it is printed and
 left for the next pass.

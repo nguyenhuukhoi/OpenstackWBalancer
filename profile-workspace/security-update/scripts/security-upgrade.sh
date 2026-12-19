@@ -20,7 +20,10 @@ export APT_CONFIG
 
 : "${WLB_PACKAGE_PLAN:?approved package plan missing}"
 approved=$(printf '%s\n' "$WLB_PACKAGE_PLAN" | awk '$1 == "Inst" {print $2}' | sort -u)
-test -n "$approved" || { echo 'approved plan lists no package' >&2; exit 1; }
+if [ -z "$approved" ]; then
+    echo 'reboot-only plan: nothing to install on the drained host'
+    exit 0
+fi
 
 audit=$(dpkg --audit) || exit 1
 test -z "$audit" || { printf '%s\n' "$audit" >&2; exit 1; }

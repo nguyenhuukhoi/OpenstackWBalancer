@@ -25,10 +25,17 @@ export APT_CONFIG
 
 : "${WLB_PACKAGE_PLAN:?approved package plan missing}"
 approved=$(printf '%s\n' "$WLB_PACKAGE_PLAN" | awk '$1 == "Inst" {print $2}' | sort -u)
-test -n "$approved" || { echo 'approved plan lists no package' >&2; exit 1; }
 
 audit=$(dpkg --audit) || { echo 'dpkg --audit failed' >&2; exit 1; }
 test -z "$audit" || { printf '%s\n' "$audit" >&2; exit 1; }
+
+# Reboot-only plan: no package was due here. The reboot itself is judged by
+# the kernel check that runs beside this hook, so a consistent dpkg is all
+# this one has to establish.
+if [ -z "$approved" ]; then
+    echo 'reboot-only plan: no package was due; the kernel check verifies the reboot'
+    exit 0
+fi
 
 plan=$(unattended-upgrade --dry-run -v) || { printf '%s\n' "$plan" >&2; exit 1; }
 left=$(printf '%s\n' "$plan" | sed -n 's/^Packages that will be upgraded: *//p' | tr ' ' '\n' | sed '/^$/d' | sort -u)
