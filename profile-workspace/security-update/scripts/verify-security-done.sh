@@ -6,6 +6,23 @@ set -eu
 # Only the approved packages are judged. Security updates published while this
 # host was being drained and rebooted are reported but do not fail the host:
 # they were never part of this run's plan, and the next run will pick them up.
+# Force package removal off for this invocation, without touching the host's
+# own configuration: apt reads $APT_CONFIG in addition to /etc/apt/apt.conf.d,
+# and every hook of this profile sets it the same way, so plan, install and
+# verify all judge the same package set. Stock Ubuntu leaves
+# Remove-Unused-Kernel-Packages and Remove-New-Unused-Dependencies at their
+# built-in default of true, so this is forced here rather than demanded of the
+# host, and the profile runs on a default Ubuntu install with no drop-in.
+uu_conf=$(mktemp) || { echo 'cannot create a temporary apt configuration' >&2; exit 1; }
+trap 'rm -f "$uu_conf"' EXIT HUP INT TERM
+cat > "$uu_conf" <<'UU_CONF'
+Unattended-Upgrade::Remove-Unused-Dependencies "false";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "false";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "false";
+UU_CONF
+APT_CONFIG=$uu_conf
+export APT_CONFIG
+
 : "${WLB_PACKAGE_PLAN:?approved package plan missing}"
 approved=$(printf '%s\n' "$WLB_PACKAGE_PLAN" | awk '$1 == "Inst" {print $2}' | sort -u)
 test -n "$approved" || { echo 'approved plan lists no package' >&2; exit 1; }

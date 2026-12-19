@@ -14,6 +14,23 @@ set -eu
 # rc 3 = nothing to do, skip this host (no disable, no drain, no reboot)
 # rc 1 = refuse: preconditions for an unattended security-only upgrade not met
 
+# Force package removal off for this invocation, without touching the host's
+# own configuration: apt reads $APT_CONFIG in addition to /etc/apt/apt.conf.d,
+# and every hook of this profile sets it the same way, so plan, install and
+# verify all judge the same package set. Stock Ubuntu leaves
+# Remove-Unused-Kernel-Packages and Remove-New-Unused-Dependencies at their
+# built-in default of true, so this is forced here rather than demanded of the
+# host, and the profile runs on a default Ubuntu install with no drop-in.
+uu_conf=$(mktemp) || { echo 'cannot create a temporary apt configuration' >&2; exit 1; }
+trap 'rm -f "$uu_conf"' EXIT HUP INT TERM
+cat > "$uu_conf" <<'UU_CONF'
+Unattended-Upgrade::Remove-Unused-Dependencies "false";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "false";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "false";
+UU_CONF
+APT_CONFIG=$uu_conf
+export APT_CONFIG
+
 command -v unattended-upgrade >/dev/null 2>&1 || {
     echo 'unattended-upgrade is not installed; cannot prove a security-only upgrade' >&2; exit 1; }
 
@@ -48,14 +65,15 @@ if [ -n "$nonsecurity" ]; then
     exit 1
 fi
 
-# Both must be explicitly false: unattended-upgrades defaults
-# Remove-Unused-Kernel-Packages to true when the key is absent, and a removal
-# needs a separately reviewed plan.
-for key in Unattended-Upgrade::Remove-Unused-Dependencies Unattended-Upgrade::Remove-Unused-Kernel-Packages; do
+# $APT_CONFIG above already switched the three removal keys off, so an unset
+# key on a default host is fine. apt.conf.d is read afterwards and therefore
+# wins, so the only case left to refuse is a host that deliberately turns one
+# back on: this profile installs updates, it does not remove packages.
+for key in Unattended-Upgrade::Remove-Unused-Dependencies Unattended-Upgrade::Remove-Unused-Kernel-Packages Unattended-Upgrade::Remove-New-Unused-Dependencies; do
     value=$(dump_value "$key")
     case "$value" in
         false|0) ;;
-        *) echo "$key must be set to false in apt.conf.d; package removals need a separately reviewed plan (now: ${value:-unset})" >&2; exit 1 ;;
+        *) echo "$key is $value in /etc/apt/apt.conf.d and overrides this profile; set it to false there, because package removals need a separately reviewed plan" >&2; exit 1 ;;
     esac
 done
 

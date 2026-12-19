@@ -38,31 +38,35 @@ left for the next pass.
 
 ## Host prerequisites
 
-`security-plan` refuses the host (rc 1) unless all of these hold:
+The profile runs on a stock Ubuntu host: no apt drop-in is required.
+
+`unattended-upgrades` defaults `Remove-Unused-Kernel-Packages` and
+`Remove-New-Unused-Dependencies` to **true**, so a default host would be free to remove packages
+during the window. Rather than demand a drop-in on every host, each hook writes a temporary file
+and exports `APT_CONFIG`, which apt reads in addition to `/etc/apt/apt.conf.d`, turning all three
+removal keys off for that invocation only. Nothing under `/etc/apt` is touched, and plan, install
+and verify therefore judge the same package set.
+
+`/etc/apt/apt.conf.d` is read *after* `$APT_CONFIG` and wins, so `security-plan` still refuses
+(rc 1) a host that deliberately sets one of the three to `true`; the message names the key. Apart
+from that, it refuses the host unless all of these hold:
 
 1. `/usr/bin/unattended-upgrade` exists.
 2. `Unattended-Upgrade::Allowed-Origins` (or `Origins-Pattern`) contains no `-updates`,
    `-proposed` or `-backports` pocket. A bare release pocket such as `Ubuntu:noble` is fine.
-3. `Remove-Unused-Dependencies` **and** `Remove-Unused-Kernel-Packages` are written explicitly as
-   `false`. Unset is refused, because `unattended-upgrades` defaults the kernel one to `true`.
-4. apt metadata is at most 24 h old (`/var/lib/apt/periodic/update-success-stamp`).
-5. `dpkg --audit` is empty and no process holds the apt/dpkg locks.
+3. apt metadata is at most 24 h old (`/var/lib/apt/periodic/update-success-stamp`).
+4. `dpkg --audit` is empty and no process holds the apt/dpkg locks.
 
-A matching drop-in, for example `/etc/apt/apt.conf.d/51wbalancer-security-only`:
+Ubuntu's own `/etc/apt/apt.conf.d/50unattended-upgrades` already satisfies point 2: it allows the
+release pocket, `-security` and the two ESM security pockets, and leaves `-updates` commented out.
+Check a host with:
 
-```
-Unattended-Upgrade::Allowed-Origins {
-    "${distro_id}:${distro_codename}";
-    "${distro_id}ESMApps:${distro_codename}-apps-security";
-    "${distro_id}ESM:${distro_codename}-infra-security";
-    "${distro_id}:${distro_codename}-security";
-};
-Unattended-Upgrade::Remove-Unused-Dependencies "false";
-Unattended-Upgrade::Remove-Unused-Kernel-Packages "false";
+```bash
+apt-config dump | grep -E 'Allowed-Origins|Origins-Pattern|Remove-Unused'
 ```
 
-Write it with a heredoc, not `printf "...\n..."`: a literal `\n` in that file makes apt fail with
-`E: Syntax error`. Check with `apt-config dump | grep Unattended`.
+If you do write a drop-in, use a heredoc, not `printf "...\n..."`: a literal `\n` in an apt
+configuration file makes apt fail with `E: Syntax error`.
 
 Stop the apt timers while a rollout is running, so the host does not patch itself mid-plan:
 
@@ -98,7 +102,7 @@ step — validate on one canary host first.
 | --- | --- | --- |
 | `apt metadata older than 24h` | Stale index; a 404 mid-upgrade would be worse | `apt-get update` on the host |
 | `allowed origins include a non-security pocket` | The drop-in would pull `-updates` | Narrow `Allowed-Origins` |
-| `... must be set to false in apt.conf.d` | Removals are not covered by this plan | Add both `Remove-Unused-*` lines |
+| `... is true in /etc/apt/apt.conf.d and overrides this profile` | The host forces package removal back on | Set that key to `false`, or drop it and let the profile's own override apply |
 | `no pending security updates` (rc 3) | Host already patched | Nothing to do |
 | `unattended-upgrades lists X but apt does not upgrade it` | Plan and apt disagree | Resolve apt state by hand |
 | `nothing left to upgrade` in `maintenance` | In-place install already finished the plan | Expected, not an error |
@@ -111,3 +115,8 @@ installed in place in 34 s with 11 instances still running, then `reboot-require
 runner drained 11/11 instances in 1121 s with 0 errors, rebooted in 281 s, passed health in 328 s
 and restored the host. `post_boot` reported `running=6.8.0-155-generic
 expected=6.8.0-155-generic` and `no security update pending`.
+
+On a second host left at Ubuntu's default apt configuration (no drop-in, `apt-config dump | grep -c
+Remove-Unused` = 0), `security-plan` returned rc 0 in 13 s and captured 7 packages. With
+`Remove-Unused-Kernel-Packages "true"` placed in `/etc/apt/apt.conf.d`, the same hook returned
+rc 1 and named that key.

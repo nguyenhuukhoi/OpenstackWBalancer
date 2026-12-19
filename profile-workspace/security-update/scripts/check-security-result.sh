@@ -8,6 +8,23 @@ set -eu
 #         package still pending was in the approved plan.
 # rc 1  = UNKNOWN, operator review: dpkg inconsistent, or part of the plan is
 #         still pending while unapproved packages would be installed too.
+# Force package removal off for this invocation, without touching the host's
+# own configuration: apt reads $APT_CONFIG in addition to /etc/apt/apt.conf.d,
+# and every hook of this profile sets it the same way, so plan, install and
+# verify all judge the same package set. Stock Ubuntu leaves
+# Remove-Unused-Kernel-Packages and Remove-New-Unused-Dependencies at their
+# built-in default of true, so this is forced here rather than demanded of the
+# host, and the profile runs on a default Ubuntu install with no drop-in.
+uu_conf=$(mktemp) || { echo 'cannot create a temporary apt configuration' >&2; exit 1; }
+trap 'rm -f "$uu_conf"' EXIT HUP INT TERM
+cat > "$uu_conf" <<'UU_CONF'
+Unattended-Upgrade::Remove-Unused-Dependencies "false";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "false";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "false";
+UU_CONF
+APT_CONFIG=$uu_conf
+export APT_CONFIG
+
 audit=$(dpkg --audit) || exit 1
 test -z "$audit" || exit 1
 : "${WLB_PACKAGE_PLAN:?approved package plan missing}"
