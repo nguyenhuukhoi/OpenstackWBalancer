@@ -36,6 +36,12 @@ the risk. On Kolla those daemons live inside containers, so this rarely fires fo
 A security update published *after* the plan was frozen does not fail the run; it is printed and
 left for the next pass.
 
+`security-plan` does not take "security only" on trust. Beyond the host's origin allowlist, it asks
+python-apt, package by package, which archives offer the exact candidate version it is about to
+approve: each one must be offered by an archive whose name ends in `-security`, and every origin
+offering it must be signed. A package that only `-updates` carries is refused, with its archive
+names in the message.
+
 ## Host prerequisites
 
 The profile runs on a stock Ubuntu host: no apt drop-in is required.
@@ -105,6 +111,7 @@ step — validate on one canary host first.
 | `... is true in /etc/apt/apt.conf.d and overrides this profile` | The host forces package removal back on | Set that key to `false`, or drop it and let the profile's own override apply |
 | `no pending security updates` (rc 3) | Host already patched | Nothing to do |
 | `unattended-upgrades lists X but apt does not upgrade it` | Plan and apt disagree | Resolve apt state by hand |
+| `not offered by a trusted security archive: X[...]` | That version only exists in `-updates`, or an origin is unsigned | Leave it to an ordinary update window; check pins and mirrors |
 | `nothing left to upgrade` in `maintenance` | In-place install already finished the plan | Expected, not an error |
 | Run will not resume | Profile, config or timeouts changed since the checkpoint | Finish or reconcile the old run; do not delete checkpoints |
 

@@ -36,6 +36,11 @@ nằm trong container nên trường hợp này hiếm khi xảy ra với gói c
 Bản vá security công bố *sau* khi kế hoạch được chốt không làm fail lượt chạy; nó chỉ được in ra và
 để dành cho lượt sau.
 
+`security-plan` không tin suông "chỉ security". Ngoài allowlist origin của host, nó hỏi python-apt
+từng gói một xem **đúng bản ứng viên sắp duyệt** được những archive nào cung cấp: phải có ít nhất một
+archive có tên kết thúc bằng `-security`, và mọi origin cung cấp nó đều phải được ký. Gói mà chỉ
+`-updates` có sẽ bị từ chối, thông báo kèm tên archive.
+
 ## Điều kiện bắt buộc trên host
 
 Profile chạy được trên host Ubuntu nguyên bản: **không cần drop-in apt nào**.
@@ -103,6 +108,7 @@ một lượt chạy thật sẽ làm gì rồi exit 0. Vậy dry-run không bao
 | `... is true in /etc/apt/apt.conf.d and overrides this profile` | Host ép bật lại việc gỡ gói | Đặt khoá đó về `false`, hoặc bỏ hẳn để override của profile có hiệu lực |
 | `no pending security updates` (rc 3) | Host đã vá rồi | Không phải làm gì |
 | `unattended-upgrades lists X but apt does not upgrade it` | Kế hoạch và apt lệch nhau | Xử lý trạng thái apt bằng tay |
+| `not offered by a trusted security archive: X[...]` | Bản đó chỉ có ở `-updates`, hoặc origin không được ký | Để lại cho cửa sổ update thường; kiểm pin và mirror |
 | `nothing left to upgrade` ở `maintenance` | Bước cài tại chỗ đã xong kế hoạch | Bình thường, không phải lỗi |
 | Không resume được | Profile, config hoặc timeout đã đổi so với checkpoint | Hoàn tất hoặc reconcile lượt cũ; đừng xóa checkpoint |
 

@@ -22,7 +22,7 @@ set -eu
 # built-in default of true, so this is forced here rather than demanded of the
 # host, and the profile runs on a default Ubuntu install with no drop-in.
 uu_conf=$(mktemp) || { echo 'cannot create a temporary apt configuration' >&2; exit 1; }
-trap 'rm -f "$uu_conf"' EXIT HUP INT TERM
+trap 'rm -f "$uu_conf" "$uu_conf.pkgs"' EXIT HUP INT TERM
 cat > "$uu_conf" <<'UU_CONF'
 Unattended-Upgrade::Remove-Unused-Dependencies "false";
 Unattended-Upgrade::Remove-Unused-Kernel-Packages "false";
@@ -85,15 +85,58 @@ if [ -z "$packages" ]; then
 fi
 
 # Cross-check against apt's own plan: a package u-u wants must really be
-# upgradable now, with a candidate coming from a security archive.
+# upgradable now, with no removal attached.
 simulation=$(apt-get -s -o Debug::NoLocking=1 install --only-upgrade $(echo $packages)) || {
     echo 'apt cannot satisfy the security upgrade' >&2; exit 1; }
-if printf '%s\n' "$simulation" | grep -q '^Remv '; then
-    echo 'the security upgrade would remove packages; needs a reviewed plan' >&2; exit 1
+remove_pkgs=$(printf '%s\n' "$simulation" | awk '$1 == "Remv" {print $2}' | sort -u)
+if [ -n "$remove_pkgs" ]; then
+    echo "the security upgrade would remove packages, which needs a reviewed plan: $(echo $remove_pkgs)" >&2
+    exit 1
 fi
 for pkg in $packages; do
     printf '%s\n' "$simulation" | awk -v p="$pkg" '$1 == "Inst" && $2 == p {found=1} END {exit !found}' || {
         echo "unattended-upgrades lists $pkg but apt does not upgrade it" >&2; exit 1; }
 done
+
+# The allowlist checked above is host configuration: it says which origins
+# unattended-upgrades MAY use, not where these particular versions come from.
+# So prove it per package, from the same metadata apt installs by: the
+# candidate must be offered by an archive whose name ends in -security, and
+# every origin offering it must be signed. A pin, a local mirror or a stale
+# allowlist then cannot slip an ordinary update into the approved plan.
+nonsecurity_pkgs=$(printf '%s\n' "$packages" | python3 -c '
+import sys
+import apt
+cache = apt.Cache()
+bad = []
+for name in sys.stdin.read().split():
+    candidate = cache[name].candidate
+    archives = {origin.archive for origin in candidate.origins}
+    if (not any(a.endswith("-security") for a in archives)
+            or not all(origin.trusted for origin in candidate.origins)):
+        bad.append(name + "[" + ",".join(sorted(a for a in archives if a)) + "]")
+print(" ".join(bad))
+') || { echo 'cannot verify package origins (python3-apt missing?)' >&2; exit 1; }
+if [ -n "$nonsecurity_pkgs" ]; then
+    echo "not offered by a trusted security archive: $nonsecurity_pkgs" >&2
+    exit 1
+fi
+
+# Report the whole plan, not just the upgrades. stdout is the captured
+# artifact and has to stay machine-readable, so this goes to stderr, where the
+# runner's log keeps the hook's last 20 lines: one line per category survives
+# even when a host has hundreds of packages pending.
+printf '%s\n' "$packages" > "$uu_conf.pkgs"
+alongside=$(printf '%s\n' "$simulation" | awk '$1 == "Inst" {print $2}' | sort -u \
+    | grep -vxF -f "$uu_conf.pkgs" || true)
+plan_count=$(printf '%s\n' "$packages" | wc -l | tr -d ' ')
+alongside_count=0
+test -z "$alongside" || alongside_count=$(printf '%s\n' "$alongside" | wc -l | tr -d ' ')
+{
+    echo "plan: $plan_count to upgrade, $alongside_count installed alongside, 0 to remove"
+    echo "upgrade: $(echo $packages)"
+    echo "alongside: ${alongside:-(none)}"
+    echo "remove: (none; package removal is switched off for this run)"
+} >&2
 
 printf '%s\n' "$packages" | sed 's/^/Inst /'
