@@ -230,13 +230,39 @@ Không gắn `idempotent` tùy tiện. Placeholder `{host}`, `{address}`, `{prof
    | Không có bản ghi, không có `task_state`, VM ACTIVE ở nguồn sau 120 giây kể từ submit | `not_started`. Nova API set `task_state=migrating` trước khi gửi sang conductor, nên điều kiện này chứng minh migration không bao giờ chạy |
    | VM đã bị xóa | `vm_deleted` |
    | Migration còn đang chạy | Chờ theo quy tắc ở mục 4 |
+   | Bản ghi `error`/`failed`/`cancelled` và VM ở **đích** | `failed`: guest đã sang được đích nhưng migration vẫn bị ghi là lỗi (một bước muộn như port binding). Entry được đóng; bản thân VM giữ nguyên như Nova đang có |
    | Không chứng minh được (ví dụ VM ở host thứ ba) | Giữ UNKNOWN: không submit migration mới |
 
    Event, email và cooldown của migration lỗi được ghi **trước** khi reconcile. VM bị để lại ở trạng thái ERROR trên nguồn sau migration lỗi thì journal đóng là `failed`; sau đó rolling-maint dừng ở bước kiểm VM ERROR, kèm hướng dẫn.
 
    Với kết quả UNKNOWN, tự đối chiếu bản ghi migration, instance action, host và task của server trong Nova; không reset ERROR hay submit lại mù. Trước mọi thao tác reset tay: lưu checkpoint và journal; xác nhận đúng VM, operation ID, nguồn/đích, các bản ghi migration tạo sau thời điểm submit và trạng thái terminal của chúng, không còn task hay job, domain ở nguồn thực sự đang chạy và không có domain ở đích, guest còn kết nối được. Chỉ reset trạng thái VM (`openstack server set --state active`) sau khi chứng minh guest vẫn chạy, và bảo đảm trong lúc đó không có lượt wbalancer/rolling-maint nào khởi động. Trước khi thử lại một migration lỗi, đối chiếu network info cache của Nova, port Neutron và XML domain libvirt ở nguồn và đích; không reboot guest hay sửa port để che một lỗi chưa giải thích được.
+   Journal chỉ có **một** entry cho toàn cụm, nên một entry không reconcile được sẽ chặn mọi drain và mọi balance, ở mọi host, không riêng host ghi trong entry. Preflight đọc nó và báo trước khi bất cứ thứ gì bị disable, cả khi chạy thật lẫn `--dry-run`.
+
+   Xem và đóng entry sau khi đã chứng minh chuyện gì xảy ra:
+
+   ```bash
+   wbalancer --journal show
+   wbalancer --journal close   # giữ lại một bản sao có dấu thời gian
+   ```
+
+   Đừng sửa file bằng tay: bộ nạp đòi `schema_version` bằng 1, khóa `pending` phải **tồn tại** kể cả khi bằng `null`, và `last_completion` phải là số hữu hạn. Xóa hẳn khóa thay vì gán `null` sẽ ra lỗi `invalid migration journal schema/completion timestamp`.
+
 4. **Đã có reboot intent nhưng boot ID chưa đổi:** kiểm tra reboot job tạm (systemd unit `compute-maintenance-reboot`) và host; không xóa intent để ép reboot lần nữa. Resume chỉ chờ boot ID mới.
 5. **Identity mismatch hoặc checkpoint legacy:** đối chiếu thủ công; không sửa hash trong state. Hoàn tất run bằng đúng phiên bản tool đã tạo checkpoint rồi mới nâng phiên bản.
+
+### 10.1. Tra thông báo lỗi
+
+| Thông báo | Nguyên nhân | Cách xử lý |
+|---|---|---|
+| `UNKNOWN migration <op> for <vm>: ... reconcile Nova before any new submit` | Bằng chứng trong Nova không chứng minh được kết cục của một migration đã submit | Tự chứng minh trạng thái VM (xem trên), rồi `wbalancer --journal close` |
+| `invalid migration journal schema/completion timestamp` | File journal bị sửa thành dạng bộ nạp từ chối | Khôi phục bản backup, hoặc xóa hẳn file: journal mất thì được tạo lại rỗng. File **rỗng** khác với không có file và vẫn lỗi |
+| `invalid pending migration journal intent` | Object `pending` thiếu trường hoặc sai kiểu | Như trên |
+| `<host> must be disabled by this exact run (rolling-maint v1:<run_id>)` | Checkpoint resume ở một stage đang sở hữu host, nhưng service đã bị enable tay giữa chừng | Hoặc disable lại đúng lý do đó, hoặc bỏ checkpoint: `mv /var/lib/wbalancer/maintenance/<host>.json <host>.json.abandoned-YYYYMMDD`, lần chạy sau bắt đầu sạch |
+| `early stages require an enabled service` | Host đang disabled nhưng không checkpoint nào của lượt chạy này sở hữu nó | Tìm xem ai disable; chỉ enable khi đã biết rõ |
+| `checkpoint identity changed: ...` | Mã nguồn, profile, settings hoặc thông tin host đã đổi kể từ lúc tạo checkpoint | Hoàn tất bằng đúng phiên bản đã tạo nó, hoặc bỏ checkpoint như trên |
+| `<host> holds N VM(s) in ERROR that wbalancer will not move` | Drain không thể sơ tán một VM đang ERROR | Chứng minh guest còn chạy hay không (`virsh domstate`), rồi sửa hoặc `openstack server set --state active` |
+
+Bỏ một checkpoint chỉ an toàn khi lượt chạy đó chưa thay đổi gì, hoặc khi mọi stage nó đã đi qua đều được hoàn tác bằng tay. Hãy đổi tên, đừng xóa: file đó là bản ghi duy nhất về ý định của lượt chạy.
 
 Các trường hợp khác:
 

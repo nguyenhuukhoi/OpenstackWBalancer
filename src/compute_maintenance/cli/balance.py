@@ -1,7 +1,9 @@
 """cli.balance — extracted domain responsibilities."""
+import json
 import logging
 import os
 import sys
+import time
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -25,6 +27,48 @@ import compute_maintenance.config as _config
 import compute_maintenance.domain.errors as _errors
 import compute_maintenance.paths as _paths
 import compute_maintenance.presentation.reports as _report
+
+
+def _journal_command(action, cooldown_file):
+    """Show or close the migration journal entry; nothing else runs.
+
+    A journal entry a run cannot reconcile stops every later submit, cloud
+    wide. Closing it used to mean editing JSON by hand, which is easy to get
+    wrong: the loader insists on schema_version 1, a "pending" key that is
+    present even when null, and a finite last_completion. This writes a file
+    that loads, and keeps a timestamped copy of the old one.
+    """
+    path = Path(cooldown_file).parent / "operations" / "migration-journal.json"
+    if not path.exists():
+        click.echo(f"no migration journal at {path}")
+        return 0
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        click.echo(f"migration journal {path} cannot be read: {exc}", err=True)
+        return 1
+    pending = saved.get("pending") if isinstance(saved, dict) else None
+    if action == "show":
+        click.echo(json.dumps(saved, indent=2, sort_keys=True))
+        click.echo("" if pending else "no pending entry: a run may submit migrations")
+        return 0
+    if not isinstance(pending, dict):
+        click.echo("no pending entry to close")
+        return 0
+    backup = path.with_suffix(".json.bak-" + time.strftime("%Y%m%d-%H%M%S"))
+    backup.write_text(json.dumps(saved, indent=2, sort_keys=True), encoding="utf-8")
+    # Keep every other key the journal carries (last_outcome and friends):
+    # closing an entry is not a reason to forget the run before it.
+    saved["schema_version"] = 1
+    saved["pending"] = None
+    if not isinstance(saved.get("last_completion"), (int, float)):
+        saved["last_completion"] = time.time()
+    path.write_text(json.dumps(saved, indent=2, sort_keys=True), encoding="utf-8")
+    click.echo(f"closed the entry for VM {pending.get('vm_id')} "
+               f"({pending.get('src_host')} -> {pending.get('dst_host')}, "
+               f"operation {pending.get('operation_id')})")
+    click.echo(f"previous journal kept at {backup}")
+    return 0
 
 
 @click.command()
@@ -119,6 +163,17 @@ import compute_maintenance.presentation.reports as _report
 )
 @click.option("--run-id", default=None, help="parent invocation identity")
 @click.option("--result-file", default=None, help="atomic invocation-scoped drain result")
+@click.option(
+    "--journal",
+    type=click.Choice(["show", "close"]),
+    default=None,
+    help=(
+        "Inspect the migration journal and do nothing else. 'show' prints the pending "
+        "entry, if any. 'close' discards it, for the case a run cannot reconcile by "
+        "itself: prove first what happened to that VM, because the entry is the only "
+        "record of what was attempted."
+    ),
+)
 def main(
     config,
     verbose,
@@ -140,8 +195,11 @@ def main(
     os_cloud,
     run_id,
     result_file,
+    journal,
 ):
     from compute_maintenance.adapters.protocol import DrainResultWriter, current_result
+    if journal:
+        raise SystemExit(_journal_command(journal, cooldown_file))
     if bool(run_id) != bool(result_file) or (result_file and (not drain_host or len(aggregate) != 1)):
         raise click.UsageError("--run-id/--result-file require each other, --drain-host and exactly one aggregate")
     if os_cloud is not None and not os_cloud.strip():

@@ -230,13 +230,39 @@ Do not mark a hook `idempotent` casually. The `{host}`, `{address}` and `{profil
    | No row, no `task_state`, VM ACTIVE on the source 120 s after submit | `not_started`. Nova's API sets `task_state=migrating` before casting to the conductor, so this proves the migration never ran |
    | VM deleted | `vm_deleted` |
    | Migration still running | Wait, under the rule of section 4 |
+   | Rows `error`/`failed`/`cancelled` and the VM is on the **destination** | `failed`: the guest moved, the migration was still recorded as failed (a late step such as port binding). The entry is closed; the VM itself is left as Nova has it |
    | Cannot be proven (e.g. VM on a third host) | Stays UNKNOWN: no new migration is submitted |
 
    The event, email and cooldown of a failed migration are written **before** reconciliation. A VM left in ERROR on the source after a failed migration closes the journal as `failed`; rolling-maint then stops at its ERROR-VM check with instructions.
 
    For an UNKNOWN outcome, compare Nova's migration records, instance actions, server host and task state yourself; never reset ERROR or resubmit blindly. Before any manual reset: save the checkpoint and journal; confirm the VM, operation ID, source/destination, the migration rows created after the submit and their terminal status, that no task or job is left, that the source domain is really running and no domain exists on the destination, and that the guest is reachable. Reset the VM state (`openstack server set --state active`) only after proving the guest is still running, and make sure no wbalancer/rolling-maint run can start meanwhile. Before retrying a failed migration, compare the Nova network info cache, the Neutron port and the libvirt domain XML on source and destination; do not reboot the guest or edit the port to hide a failure you have not explained.
+   The journal holds **one** entry for the whole cloud, so an entry that cannot be reconciled stops every drain and every balance, on every host, not only the host it names. Preflight reads it and says so before anything is disabled, in a real run and in `--dry-run` alike.
+
+   Inspect it, and close it when you have proven what happened:
+
+   ```bash
+   wbalancer --journal show
+   wbalancer --journal close   # keeps a timestamped copy of the old file
+   ```
+
+   Do not edit the file by hand: the loader insists on `schema_version` 1, a `pending` key that is present even when `null`, and a finite `last_completion`. Deleting the key rather than setting it to `null` gives `invalid migration journal schema/completion timestamp`.
+
 4. **Reboot intent recorded but the boot ID has not changed:** check the transient reboot job (systemd unit `compute-maintenance-reboot`) and the host; do not delete the intent to force another reboot. Resume only waits for a new boot ID.
 5. **Identity mismatch or legacy checkpoint:** reconcile by hand; never edit the hashes in the state. Finish the run with the tool version that created the checkpoint before upgrading.
+
+### 10.1. Message to cause
+
+| Message | Cause | What to do |
+|---|---|---|
+| `UNKNOWN migration <op> for <vm>: ... reconcile Nova before any new submit` | Nova's evidence does not prove the outcome of a submitted migration | Prove the VM's state by hand (above), then `wbalancer --journal close` |
+| `invalid migration journal schema/completion timestamp` | The journal file was edited into a shape the loader rejects | Restore the backup, or delete the file whole: a missing journal is recreated empty. An empty **file** is not the same as no file and still fails |
+| `invalid pending migration journal intent` | The `pending` object is missing a field or has a wrong type | Same as above |
+| `<host> must be disabled by this exact run (rolling-maint v1:<run_id>)` | A checkpoint resumes at a stage that owns the host, but the service was enabled by hand meanwhile | Either disable it again with that exact reason, or abandon the checkpoint: `mv /var/lib/wbalancer/maintenance/<host>.json <host>.json.abandoned-YYYYMMDD`, which starts the next run clean |
+| `early stages require an enabled service` | The host is disabled but no checkpoint of this run owns it | Find out who disabled it; enable it only when that is known |
+| `checkpoint identity changed: ...` | The code, profile, settings or host details changed since the checkpoint | Finish the run with the version that created it, or abandon the checkpoint as above |
+| `<host> holds N VM(s) in ERROR that wbalancer will not move` | A drain cannot evacuate a VM in ERROR | Prove whether the guest is running (`virsh domstate`), then fix or `openstack server set --state active` |
+
+Abandoning a checkpoint is safe only when the run changed nothing yet, or when every stage it reached has been undone by hand. Rename it, do not delete it: the file is the only record of what the run intended.
 
 Other cases:
 

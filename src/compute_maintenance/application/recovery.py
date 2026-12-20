@@ -248,6 +248,17 @@ class MigrationJournal:
         if rows and all(s in FAILED_MIGRATION_STATUSES for s in statuses):
             if host == pending["src_host"]:
                 return OUTCOME_FAILED, f"migration(s) {ids} {statuses}; server {status} on source"
+            if host == pending["dst_host"]:
+                # The guest reached the destination and the move was then
+                # recorded as failed, typically because a late step (port
+                # binding, a device) failed there. The operation is over
+                # either way, so close the intent instead of refusing every
+                # later submit cloud-wide; the server is left exactly as Nova
+                # has it, and rolling-maint's own ERROR-VM check is what
+                # stops a drain of the host that now holds it.
+                return OUTCOME_FAILED, (f"migration(s) {ids} {statuses}; server {status} on "
+                                        f"destination {host}: the guest moved, the migration "
+                                        f"still failed")
             return None, f"migration(s) {ids} failed but server is on {host} (neither source nor destination)"
         if rows and any(s in DONE_MIGRATION_STATUSES for s in statuses):
             if host == pending["dst_host"]:

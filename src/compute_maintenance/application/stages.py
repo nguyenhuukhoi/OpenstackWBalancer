@@ -16,6 +16,7 @@ import compute_maintenance.adapters.persistence as _maint_checkpoint
 import compute_maintenance.domain.maintenance_errors as _maint_errors
 import compute_maintenance.presentation.maintenance_reports as _maint_report
 import compute_maintenance.profiles.defaults as _maint_settings
+import compute_maintenance.paths as _maint_paths
 import compute_maintenance.profiles.schema as _maint_profile
 from compute_maintenance.adapters.protocol import read_result
 
@@ -172,9 +173,51 @@ class StageActions:
                      if self.server_status(server) == "MIGRATING"]
         if migrating:
             problems.append(f"{len(migrating)} server(s) already MIGRATING")
+        problems.extend(self.pending_migration_problems())
         if problems:
             raise _maint_errors.StepFailed("preflight failed:\n  - " + "\n  - ".join(problems))
         _maint_settings.log.info("  preflight OK")
+
+    def pending_migration_problems(self):
+        """Report a migration journal that would refuse the first submit.
+
+        The journal holds one pending intent for the whole cloud, and a drain
+        cannot submit anything while an unreconciled one is there -- whichever
+        host it belongs to. Only the real run used to find out, at the first
+        submit, after the host had already been disabled; a dry-run never
+        touches the journal and so promised a drain that could not start. Read
+        it here instead, so both paths say so before anything is changed.
+
+        Read-only: a file that cannot be read or parsed is reported, never
+        rewritten, and the journal's own loader stays the one authority on
+        whether its contents are valid.
+        """
+        # balance builds the journal next to the cooldown file; with the
+        # default layout that is this path. A config that moves the cooldown
+        # file elsewhere is simply not seen here, which leaves the old
+        # behaviour rather than inventing a second source of truth.
+        path = _maint_paths.JOURNAL_FILE
+        if not os.path.exists(path):
+            return []
+        try:
+            with open(path, encoding="utf-8") as handle:
+                saved = json.load(handle)
+        except (OSError, ValueError) as exc:
+            return ["migration journal {} cannot be read: {}".format(path, exc)]
+        if not isinstance(saved, dict):
+            return ["migration journal {} is not a JSON object".format(path)]
+        pending = saved.get("pending")
+        if not isinstance(pending, dict):
+            return []
+        return ["a migration journal entry is still open, so no migration can be submitted:\n"
+                "      VM {} from {} to {} (operation {})\n"
+                "      Prove what happened to that VM, then close the entry:\n"
+                "        openstack server show {} -c status -c OS-EXT-SRV-ATTR:host -c OS-EXT-STS:task_state\n"
+                "        openstack server migration list --server {}\n"
+                "      A run reconciles the entry by itself once Nova proves the outcome; see\n"
+                "      'When a run is STOPPED' in docs/operations.md for the cases it cannot.".format(
+                    pending.get("vm_id"), pending.get("src_host"), pending.get("dst_host"),
+                    pending.get("operation_id"), pending.get("vm_id"), pending.get("vm_id"))]
 
     def disable(self, node, state):
         svc = self.cloud.nova_service(node.name)
