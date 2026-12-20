@@ -1,0 +1,40 @@
+schema_version: 1
+name: security-update-drained
+description: Drain the host first, then install the pending security updates on an empty host and reboot it, so nothing is patched underneath a running guest
+reboot: always
+settings:
+  boot_timeout: 3600
+  health_timeout: 1200
+  settle: 150
+hooks:
+  pre_drain:
+    - id: security-plan
+      name: Approve the pending security updates (read-only)
+      script: scripts/security-plan.sh
+      capture: package_plan
+      timeout: 1800
+      idempotency: idempotent
+  maintenance:
+    - id: security-upgrade
+      name: Install the approved security updates on the drained host
+      script: scripts/security-upgrade.sh
+      check: scripts/check-security-result.sh
+      timeout: 3600
+      idempotency: reconcile
+    - id: kernel-target
+      name: Record the kernel the host must boot into
+      script: scripts/kernel-target.sh
+      capture: expected_kernel
+      timeout: 120
+      idempotency: idempotent
+  post_boot:
+    - id: verify-expected-kernel
+      name: Verify the host booted the recorded kernel
+      script: scripts/kernel-verify.sh
+      timeout: 120
+      idempotency: idempotent
+    - id: verify-security-done
+      name: Verify no approved security update is still pending
+      script: scripts/verify-security-done.sh
+      timeout: 1800
+      idempotency: idempotent
